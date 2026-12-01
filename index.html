@@ -1,0 +1,4105 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>GX-884 // SEC-09</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+  <style>
+    :root {
+      --ink: #f4f1fa;
+      --dark: #161424;
+      --pink: #e47eb4;
+      --mint: #38d67a;
+      --periwinkle: #6870d8;
+      --gold: #e6d86c;
+      --panel-bg: rgba(20, 18, 34, 0.78);
+      --panel-border: rgba(209, 208, 239, 0.28);
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      user-select: none;
+      -webkit-user-select: none;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #100e1a;
+      font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      color: var(--ink);
+    }
+
+    #canvas-container {
+      position: fixed;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      cursor: grab;
+    }
+    #canvas-container:active {
+      cursor: grabbing;
+    }
+
+    /* Subtle film/paper grain */
+    #paper-grain {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 5;
+      opacity: 0.045;
+      mix-blend-mode: overlay;
+      background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+    }
+
+    /* Atmospheric vignette */
+    #vignette {
+      position: fixed;
+      inset: 0;
+      pointer-events: none;
+      z-index: 4;
+      background: radial-gradient(circle at center, transparent 52%, rgba(16, 12, 28, 0.42) 100%);
+      transition: background 1.2s ease;
+    }
+    #vignette.in-cave {
+      background: radial-gradient(circle at center, transparent 22%, rgba(10, 7, 18, 0.84) 100%);
+    }
+
+    /* ==================== OPENING TRANSMISSION ==================== */
+    #intro-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 50;
+      background: radial-gradient(circle at 50% 42%, #1d1930 0%, #0b0a12 100%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 24px;
+      transition: opacity 1.4s ease, visibility 1.4s ease;
+    }
+    #intro-overlay.hidden {
+      opacity: 0;
+      visibility: hidden;
+      pointer-events: none;
+    }
+
+    .telegram-card {
+      max-width: 640px;
+      width: 100%;
+      padding: 36px 34px;
+      border-radius: 16px;
+      background: rgba(18, 16, 30, 0.86);
+      border: 1px solid rgba(150, 155, 231, 0.3);
+      box-shadow: 0 28px 80px rgba(0, 0, 0, 0.65);
+      color: #ede8f5;
+      position: relative;
+      overflow: hidden;
+    }
+    .telegram-card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(255, 255, 255, 0.018) 0px,
+        rgba(255, 255, 255, 0.018) 1px,
+        transparent 1px,
+        transparent 3px
+      );
+      pointer-events: none;
+    }
+
+    .signal-indicator {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 11px;
+      letter-spacing: 0.14em;
+      color: #9ab9f0;
+      margin-bottom: 18px;
+    }
+    .signal-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #4ce6a0;
+      box-shadow: 0 0 10px #4ce6a0;
+      animation: pulse 1.8s infinite ease-in-out;
+    }
+
+    #telegram-text {
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+      font-size: 13.5px;
+      line-height: 1.85;
+      white-space: pre-wrap;
+      min-height: 245px;
+      color: #f3eef9;
+      letter-spacing: 0.015em;
+    }
+    .telegram-line-meta {
+      color: #96a4e8;
+      font-size: 12.5px;
+    }
+    .telegram-line-body {
+      color: #fff6ec;
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 16.5px;
+      line-height: 1.75;
+    }
+    .cursor-blink {
+      display: inline-block;
+      width: 8px;
+      height: 15px;
+      background: #e88ec0;
+      margin-left: 3px;
+      vertical-align: middle;
+      animation: blink 0.9s step-end infinite;
+    }
+
+    .intro-actions {
+      margin-top: 26px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      opacity: 0;
+      transform: translateY(8px);
+      transition: opacity 0.8s ease, transform 0.8s ease;
+      pointer-events: none;
+    }
+    .intro-actions.ready {
+      opacity: 1;
+      transform: translateY(0);
+      pointer-events: auto;
+    }
+
+    .btn-accept {
+      background: linear-gradient(135deg, #e482b6 0%, #7d84e0 100%);
+      color: #ffffff;
+      border: none;
+      padding: 12px 28px;
+      border-radius: 999px;
+      font-size: 14.5px;
+      font-weight: 600;
+      letter-spacing: 0.05em;
+      cursor: pointer;
+      box-shadow: 0 10px 28px rgba(125, 132, 224, 0.38);
+      transition: transform 0.2s ease, box-shadow 0.2s ease, filter 0.2s ease;
+    }
+    .btn-accept:hover {
+      transform: translateY(-2px);
+      filter: brightness(1.08);
+      box-shadow: 0 14px 32px rgba(228, 130, 182, 0.45);
+    }
+    .intro-hint {
+      font-size: 12px;
+      color: rgba(237, 232, 245, 0.48);
+    }
+
+    /* ==================== MAIN HUD ==================== */
+    #hud {
+      position: fixed;
+      inset: 0;
+      z-index: 15;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 1s ease;
+    }
+    #hud.visible {
+      opacity: 1;
+    }
+
+    .hud-top {
+      position: absolute;
+      top: 16px;
+      left: 16px;
+      right: 16px;
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 12px;
+    }
+
+    .zone-pill {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 15px;
+      border-radius: 999px;
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      box-shadow: 0 8px 24px rgba(10, 8, 20, 0.32);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--ink);
+    }
+    .zone-swatch {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--periwinkle);
+      box-shadow: 0 0 8px currentColor;
+      transition: background 0.8s ease;
+    }
+    .zone-coords {
+      font-family: "SF Mono", Consolas, monospace;
+      font-size: 11px;
+      opacity: 0.72;
+    }
+
+    .hud-buttons {
+      pointer-events: auto;
+      display: flex;
+      gap: 8px;
+      flex-wrap: wrap;
+      justify-content: flex-end;
+    }
+
+    .hud-btn {
+      background: var(--panel-bg);
+      border: 1px solid var(--panel-border);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+      color: var(--ink);
+      padding: 8px 14px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 500;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 8px 24px rgba(10, 8, 20, 0.28);
+      transition: transform 0.15s ease, background 0.2s ease;
+    }
+    .hud-btn:hover {
+      background: rgba(34, 30, 56, 0.92);
+      transform: translateY(-1px);
+    }
+    .hud-btn .badge {
+      background: #e47eb4;
+      color: #fff;
+      font-size: 10.5px;
+      padding: 1px 7px;
+      border-radius: 999px;
+      font-weight: 700;
+    }
+
+    /* Floating interaction prompt */
+    #action-prompt-wrap {
+      position: absolute;
+      bottom: 84px;
+      left: 50%;
+      transform: translateX(-50%);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      pointer-events: none;
+    }
+    .action-btn {
+      pointer-events: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 11px 22px;
+      border-radius: 999px;
+      background: rgba(20, 18, 34, 0.88);
+      border: 1.5px solid rgba(238, 193, 221, 0.55);
+      color: #ffffff;
+      font-size: 14px;
+      font-weight: 600;
+      letter-spacing: 0.03em;
+      cursor: pointer;
+      box-shadow: 0 12px 32px rgba(10, 8, 20, 0.45);
+      backdrop-filter: blur(12px);
+      transition: transform 0.18s ease, background 0.2s ease;
+    }
+    .action-btn:hover {
+      transform: translateY(-2px);
+      background: rgba(38, 32, 62, 0.96);
+    }
+    .key-cap {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 24px;
+      height: 24px;
+      padding: 0 6px;
+      border-radius: 6px;
+      background: linear-gradient(135deg, #e482b6, #7d84e0);
+      color: #ffffff;
+      font-family: "SF Mono", monospace;
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    /* Story Toast / Subtle Narration */
+    #story-toast {
+      position: absolute;
+      bottom: 146px;
+      left: 50%;
+      transform: translateX(-50%) translateY(8px);
+      max-width: 540px;
+      width: calc(100% - 40px);
+      text-align: center;
+      padding: 12px 20px;
+      border-radius: 14px;
+      background: rgba(16, 14, 28, 0.86);
+      border: 1px solid rgba(209, 208, 239, 0.24);
+      color: #f8f5fc;
+      font-size: 13.5px;
+      line-height: 1.6;
+      letter-spacing: 0.02em;
+      backdrop-filter: blur(10px);
+      opacity: 0;
+      transition: opacity 0.5s ease, transform 0.5s ease;
+      pointer-events: none;
+    }
+    #story-toast.show {
+      opacity: 1;
+      transform: translateX(-50%) translateY(0);
+    }
+
+    /* Controls bar bottom */
+    .controls-hint {
+      position: absolute;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 6px 15px;
+      border-radius: 999px;
+      background: rgba(18, 16, 30, 0.68);
+      border: 1px solid rgba(209, 208, 239, 0.2);
+      font-size: 12px;
+      color: rgba(244, 241, 250, 0.86);
+      backdrop-filter: blur(8px);
+      white-space: nowrap;
+    }
+
+    /* Touch D-Pad */
+    #touch-controls {
+      position: absolute;
+      bottom: 20px;
+      left: 20px;
+      display: none;
+      grid-template-columns: repeat(3, 44px);
+      grid-template-rows: repeat(2, 44px);
+      gap: 6px;
+      pointer-events: auto;
+    }
+    .touch-key {
+      background: rgba(20, 18, 34, 0.78);
+      border: 1px solid rgba(209, 208, 239, 0.3);
+      border-radius: 12px;
+      font-weight: 700;
+      color: #fff;
+      font-size: 14px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      touch-action: none;
+    }
+    .touch-key:active {
+      background: #e47eb4;
+    }
+    @media (hover: none) and (pointer: coarse) {
+      #touch-controls { display: grid; }
+      .controls-hint { display: none; }
+    }
+
+    /* ==================== JOURNAL DRAWER ==================== */
+    #journal-panel {
+      position: fixed;
+      top: 66px;
+      left: 16px;
+      width: min(370px, calc(100vw - 32px));
+      max-height: calc(100vh - 100px);
+      overflow-y: auto;
+      z-index: 30;
+      background: rgba(20, 18, 34, 0.94);
+      border: 1px solid rgba(150, 155, 231, 0.32);
+      border-radius: 18px;
+      padding: 20px;
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+      backdrop-filter: blur(14px);
+      display: none;
+      color: #f4f1fa;
+    }
+    #journal-panel.open { display: block; }
+    .journal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+      padding-bottom: 10px;
+      border-bottom: 1px solid rgba(209, 208, 239, 0.16);
+    }
+    .journal-header h3 {
+      font-size: 15px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+    }
+    .close-x {
+      border: none;
+      background: rgba(255, 255, 255, 0.12);
+      color: #ffffff;
+      width: 28px;
+      height: 28px;
+      border-radius: 50%;
+      cursor: pointer;
+      font-size: 15px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .close-x:hover { background: rgba(255, 255, 255, 0.24); }
+    .journal-entry {
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(209, 208, 239, 0.14);
+      margin-bottom: 10px;
+      font-size: 12.8px;
+      line-height: 1.6;
+    }
+    .journal-entry-title {
+      font-weight: 700;
+      font-size: 12.5px;
+      color: #eec1dd;
+      margin-bottom: 4px;
+      display: flex;
+      justify-content: space-between;
+    }
+    .journal-entry.locked {
+      opacity: 0.48;
+      background: rgba(255, 255, 255, 0.025);
+    }
+
+    /* ==================== INTERACTIVE MODALS ==================== */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      z-index: 40;
+      background: rgba(12, 10, 22, 0.72);
+      backdrop-filter: blur(10px);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 20px;
+    }
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    /* Greenhouse fog-wiping modal */
+    .greenhouse-box {
+      width: min(560px, 100%);
+      background: #1b2429;
+      color: #eef6f0;
+      border-radius: 22px;
+      padding: 22px;
+      box-shadow: 0 28px 72px rgba(0, 0, 0, 0.6);
+      border: 1.5px solid rgba(104, 215, 99, 0.35);
+      text-align: center;
+    }
+    .greenhouse-title {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 12px;
+    }
+    .greenhouse-title h3 {
+      font-size: 15px;
+      font-weight: 700;
+    }
+    .porthole-stage {
+      position: relative;
+      width: min(440px, 100%);
+      aspect-ratio: 4 / 3;
+      margin: 0 auto 14px;
+      border-radius: 28px;
+      overflow: hidden;
+      border: 10px solid #4c6070;
+      box-shadow: inset 0 0 28px rgba(10, 20, 24, 0.55), 0 12px 30px rgba(0, 0, 0, 0.45);
+      background: #22382c;
+      touch-action: none;
+      cursor: crosshair;
+    }
+    .porthole-stage canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+    }
+    .greenhouse-caption {
+      font-size: 13.5px;
+      color: #b7d1c4;
+      min-height: 24px;
+      transition: color 0.4s ease;
+    }
+    .greenhouse-caption.discovered {
+      color: #68e882;
+      font-weight: 600;
+    }
+
+    /* Lakeside electronic log modal */
+    .terminal-box {
+      width: min(540px, 100%);
+      background: #151929;
+      color: #dfe9f5;
+      border-radius: 18px;
+      padding: 24px;
+      border: 1px solid rgba(138, 198, 236, 0.32);
+      box-shadow: 0 28px 72px rgba(0, 0, 0, 0.62);
+      font-family: "SF Mono", "Fira Code", Consolas, monospace;
+    }
+    .terminal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding-bottom: 12px;
+      margin-bottom: 14px;
+      border-bottom: 1px solid rgba(138, 198, 236, 0.2);
+      color: #8ec6ec;
+      font-size: 13px;
+    }
+    .terminal-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+    .terminal-metric {
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid rgba(138, 198, 236, 0.16);
+      border-radius: 10px;
+      padding: 10px 12px;
+      font-size: 12px;
+    }
+    .terminal-metric span {
+      display: block;
+      color: #8b9bb8;
+      font-size: 11px;
+      margin-bottom: 3px;
+    }
+    .terminal-log-lines {
+      font-size: 12px;
+      line-height: 1.75;
+      color: #cfdbe8;
+      background: rgba(0, 0, 0, 0.28);
+      padding: 12px 14px;
+      border-radius: 10px;
+    }
+
+    /* Empty spacesuit visor & radio modal */
+    .radio-box {
+      width: min(540px, 100%);
+      background: linear-gradient(160deg, #211b36 0%, #131021 100%);
+      color: #f4effa;
+      border-radius: 22px;
+      padding: 26px;
+      border: 1.5px solid rgba(232, 166, 179, 0.38);
+      box-shadow: 0 28px 76px rgba(0, 0, 0, 0.65);
+    }
+    .helmet-visual {
+      display: flex;
+      align-items: center;
+      gap: 16px;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: rgba(255, 255, 255, 0.06);
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      margin-bottom: 18px;
+    }
+    .beacon-pulse-ring {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      background: rgba(255, 246, 220, 0.12);
+      border: 2px solid #fff6dc;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-shrink: 0;
+    }
+    .beacon-pulse-ring::after {
+      content: "";
+      width: 14px;
+      height: 14px;
+      border-radius: 50%;
+      background: #fff6dc;
+      box-shadow: 0 0 14px #fff6dc;
+      animation: pulse 2s infinite;
+    }
+    .tuner-bar {
+      margin: 16px 0;
+      padding: 14px 16px;
+      border-radius: 14px;
+      background: rgba(0, 0, 0, 0.32);
+      border: 1px solid rgba(150, 155, 231, 0.24);
+    }
+    .tuner-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-family: "SF Mono", monospace;
+      font-size: 12px;
+      margin-bottom: 10px;
+      color: #b7c8eb;
+    }
+    .tuner-slider {
+      width: 100%;
+      accent-color: #e88ec0;
+      cursor: pointer;
+    }
+    .reply-options {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      margin-top: 16px;
+    }
+    .reply-btn {
+      width: 100%;
+      text-align: left;
+      padding: 13px 16px;
+      border-radius: 12px;
+      border: 1px solid rgba(232, 166, 179, 0.35);
+      background: rgba(255, 255, 255, 0.06);
+      color: #faf5ee;
+      font-size: 13.5px;
+      cursor: pointer;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      gap: 10px;
+      transition: background 0.2s ease, transform 0.15s ease, border-color 0.2s ease;
+    }
+    .reply-btn:hover:not(:disabled) {
+      background: rgba(232, 166, 179, 0.22);
+      border-color: #f4b8c8;
+      transform: translateY(-1px);
+    }
+    .reply-btn.primary {
+      background: linear-gradient(135deg, rgba(64, 214, 128, 0.26), rgba(230, 216, 108, 0.28));
+      border-color: rgba(230, 216, 108, 0.72);
+      color: #fffbe8;
+      font-weight: 600;
+    }
+    .reply-btn.primary:hover:not(:disabled) {
+      background: linear-gradient(135deg, rgba(64, 214, 128, 0.4), rgba(230, 216, 108, 0.42));
+    }
+    .reply-btn:disabled {
+      opacity: 0.42;
+      cursor: not-allowed;
+    }
+
+    /* ==================== ENDING CAPTION ==================== */
+    #ending-overlay {
+      position: fixed;
+      inset: 0;
+      z-index: 45;
+      pointer-events: none;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: flex-end;
+      padding: 48px 24px 68px;
+      background: linear-gradient(180deg, transparent 48%, rgba(14, 11, 24, 0.68) 100%);
+      opacity: 0;
+      transition: opacity 1.5s ease;
+    }
+    #ending-overlay.show {
+      opacity: 1;
+    }
+    .ending-card {
+      max-width: 500px;
+      width: 100%;
+      text-align: center;
+      padding: 26px 30px;
+      border-radius: 18px;
+      background: rgba(18, 15, 30, 0.84);
+      border: 1px solid rgba(247, 223, 156, 0.42);
+      backdrop-filter: blur(12px);
+      color: #faf5ee;
+      box-shadow: 0 24px 64px rgba(0, 0, 0, 0.55);
+    }
+    .ending-from {
+      font-family: "SF Mono", monospace;
+      font-size: 12px;
+      letter-spacing: 0.22em;
+      color: #f5de8a;
+      margin-bottom: 10px;
+    }
+    .ending-quote {
+      font-family: Georgia, "Times New Roman", serif;
+      font-size: 20px;
+      line-height: 1.65;
+      letter-spacing: 0.02em;
+    }
+    #btn-continue-explore {
+      margin-top: 20px;
+      pointer-events: auto;
+      opacity: 0;
+      transition: opacity 1s ease;
+      background: rgba(250, 245, 238, 0.16);
+      border: 1px solid rgba(250, 245, 238, 0.38);
+      color: #faf5ee;
+      padding: 9px 22px;
+      border-radius: 999px;
+      font-size: 13px;
+      cursor: pointer;
+    }
+    #btn-continue-explore.ready { opacity: 1; }
+    #btn-continue-explore:hover { background: rgba(250, 245, 238, 0.28); }
+
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 0.9; }
+      50% { transform: scale(1.22); opacity: 0.45; }
+    }
+    @keyframes blink {
+      50% { opacity: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div id="canvas-container"></div>
+  <div id="vignette"></div>
+  <div id="paper-grain"></div>
+
+  <!-- OPENING TRANSMISSION -->
+  <div id="intro-overlay">
+    <div class="telegram-card">
+      <div class="signal-indicator">
+        <span class="signal-dot"></span>
+        <span>GX-884 // DEEP SPACE RELAY · CH 114.20 MHz</span>
+      </div>
+      <div id="telegram-text"></div>
+      <div class="intro-actions" id="intro-actions">
+        <button class="btn-accept" id="btn-accept-coords">Accept Coordinates</button>
+        <span class="intro-hint">Click anywhere to speed up transmission</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- MAIN HUD -->
+  <div id="hud">
+    <div class="hud-top">
+      <div class="zone-pill" id="zone-pill">
+        <span class="zone-swatch" id="zone-swatch"></span>
+        <span id="zone-name">SEC-09 Landing Site</span>
+        <span class="zone-coords" id="zone-coords">90.0°N 0.0°E</span>
+      </div>
+      <div class="hud-buttons">
+        <button class="hud-btn" id="btn-journal">Field Log <span class="badge" id="journal-count">0/4</span></button>
+        <button class="hud-btn" id="btn-flashlight-hud" style="display:none;">Flashlight: OFF</button>
+        <button class="hud-btn" id="btn-mute">Audio: ON</button>
+      </div>
+    </div>
+
+    <div id="story-toast"></div>
+    <div id="action-prompt-wrap"></div>
+
+    <div class="controls-hint" id="controls-hint">
+      WASD Move · Drag to Look · E Interact · Walk straight to circle the asteroid
+    </div>
+
+    <div id="touch-controls">
+      <div></div>
+      <button class="touch-key" data-key="KeyW">W</button>
+      <div></div>
+      <button class="touch-key" data-key="KeyA">A</button>
+      <button class="touch-key" data-key="KeyS">S</button>
+      <button class="touch-key" data-key="KeyD">D</button>
+    </div>
+  </div>
+
+  <!-- JOURNAL DRAWER -->
+  <div id="journal-panel">
+    <div class="journal-header">
+      <h3>GX-884 // Field Log</h3>
+      <button class="close-x" id="btn-close-journal">×</button>
+    </div>
+    <div id="journal-list"></div>
+  </div>
+
+  <!-- GREENHOUSE WIPING MODAL -->
+  <div class="modal-backdrop" id="greenhouse-modal">
+    <div class="greenhouse-box">
+      <div class="greenhouse-title">
+        <h3>Hillside Greenhouse · Salvaged Porthole</h3>
+        <button class="close-x" id="btn-close-greenhouse">×</button>
+      </div>
+      <div class="porthole-stage" id="porthole-stage">
+        <canvas id="gh-bg-canvas" width="480" height="360"></canvas>
+        <canvas id="gh-fog-canvas" width="480" height="360"></canvas>
+      </div>
+      <div class="greenhouse-caption" id="greenhouse-caption">
+        Hold and drag to wipe the condensation off the glass
+      </div>
+    </div>
+  </div>
+
+  <!-- LAKESIDE SURVEY LOG MODAL -->
+  <div class="modal-backdrop" id="terminal-modal">
+    <div class="terminal-box">
+      <div class="terminal-header">
+        <span>GX-884 // LAKESIDE SURVEY TERMINAL</span>
+        <button class="close-x" id="btn-close-terminal">×</button>
+      </div>
+      <div class="terminal-grid">
+        <div class="terminal-metric">
+          <span>STRATA DEPTH</span>
+          <strong>14.8 m · Silicate Bedrock</strong>
+        </div>
+        <div class="terminal-metric">
+          <span>MINERAL COMP</span>
+          <strong>Phosphor Crystal / Rose Carbonate</strong>
+        </div>
+        <div class="terminal-metric">
+          <span>LAKE SURFACE TEMP</span>
+          <strong>4.2 °C · Still Brackish Basin</strong>
+        </div>
+        <div class="terminal-metric">
+          <span>BEACON STATUS</span>
+          <strong>2.4s Pulse · Nominal Output</strong>
+        </div>
+      </div>
+      <div class="terminal-log-lines">
+        [DAY 312] The lake stays mirror-still under the dusty-rose sky. Anchored the locator beacon into shore basalt.<br />
+        [DAY 358] Tested sightlines from the forest clearing—when the breeze parts the leaves, that warm pinpoint shows right over the curve.<br />
+        [DAY 401] Left the spare EVA suit seated by the shore. Mounted the transceiver inside the helmet, aimed back toward the trees.<br />
+        [DAY 417] Channel locked to 114.20 MHz. Whoever makes it here—I hope they check on the mint first.
+      </div>
+    </div>
+  </div>
+
+  <!-- EMPTY SPACESUIT VISOR & RADIO MODAL -->
+  <div class="modal-backdrop" id="radio-modal">
+    <div class="radio-box">
+      <div class="journal-header" style="border-color:rgba(255,255,255,0.12);">
+        <h3>Empty EVA Suit · Helmet Receiver</h3>
+        <button class="close-x" id="btn-close-radio">×</button>
+      </div>
+      <div class="helmet-visual">
+        <div class="beacon-pulse-ring"></div>
+        <div style="font-size:13px;line-height:1.65;color:#dfd7eb;">
+          You lift the tinted visor—the helmet is empty. A compact radio transceiver is bolted inside the liner, aimed straight toward the forest clearing. Each time the lakeside beacon flashes, the receiver chimes softly.
+        </div>
+      </div>
+
+      <div class="tuner-bar">
+        <div class="tuner-row">
+          <span>FREQUENCY: <strong id="freq-display" style="color:#f4a8ca;">108.40 MHz</strong></span>
+          <span id="freq-status" style="color:#96a4e8;">TARGET: 114.20 MHz</span>
+        </div>
+        <input type="range" min="1050" max="1180" value="1084" class="tuner-slider" id="freq-slider" />
+      </div>
+
+      <div class="reply-options" id="reply-options"></div>
+    </div>
+  </div>
+
+  <!-- ENDING OVERLAY -->
+  <div id="ending-overlay">
+    <div class="ending-card">
+      <div class="ending-from">FROM LIN</div>
+      <div class="ending-quote">I'm glad. I waited a long time for that mint.</div>
+      <button id="btn-continue-explore">Keep exploring GX-884</button>
+    </div>
+  </div>
+
+  <script>
+  (function () {
+    "use strict";
+
+    // =========================================================================
+    // CONSTANTS & SPHERICAL PLANET GEOMETRY
+    // =========================================================================
+    const PLANET_RADIUS = 34;
+    const WALK_SPEED = 10.6;
+    const TURN_SPEED = 9.5;
+
+    function latLonToDir(latDeg, lonDeg) {
+      const lat = THREE.MathUtils.degToRad(latDeg);
+      const lon = THREE.MathUtils.degToRad(lonDeg);
+      const cosLat = Math.cos(lat);
+      return new THREE.Vector3(
+        cosLat * Math.sin(lon),
+        Math.sin(lat),
+        cosLat * Math.cos(lon)
+      ).normalize();
+    }
+
+    function dirToLatLon(dir) {
+      const lat = THREE.MathUtils.radToDeg(Math.asin(THREE.MathUtils.clamp(dir.y, -1, 1)));
+      const lon = THREE.MathUtils.radToDeg(Math.atan2(dir.x, dir.z));
+      return { lat, lon };
+    }
+
+    const LANDMARKS = {
+      landing:    { dir: latLonToDir(90, 0),    name: "SEC-09 Landing Site",  zone: "landing" },
+      forest:     { dir: latLonToDir(32, 0),    name: "Forest Clearing",      zone: "forest" },
+      lake:       { dir: latLonToDir(-6, 0),    name: "Lakeside Station",     zone: "lake" },
+      cave:       { dir: latLonToDir(22, -96),  name: "Coral Cavern",         zone: "cave" },
+      greenhouse: { dir: latLonToDir(-26, 108), name: "Hillside Greenhouse",  zone: "greenhouse" }
+    };
+
+    function getTerrainHeight(dir) {
+      const dLanding = dir.distanceTo(LANDMARKS.landing.dir);
+      const dLake = dir.distanceTo(LANDMARKS.lake.dir);
+      const dForest = dir.distanceTo(LANDMARKS.forest.dir);
+      const dCave = dir.distanceTo(LANDMARKS.cave.dir);
+      const dGreen = dir.distanceTo(LANDMARKS.greenhouse.dir);
+
+      let h =
+        Math.sin(dir.x * 5.2 + dir.z * 3.8) * 0.62 +
+        Math.cos(dir.y * 6.4 - dir.x * 4.1) * 0.46 +
+        Math.sin(dir.z * 11.0 + dir.y * 7.0) * 0.24;
+
+      const greenBump = Math.exp(-Math.pow(dGreen / 0.24, 2)) * 1.45;
+      const lakeDip = Math.exp(-Math.pow(dLake / 0.26, 2)) * -1.4;
+      const flatFactor =
+        (1 - Math.exp(-Math.pow(dLanding / 0.16, 2)) * 0.92) *
+        (1 - Math.exp(-Math.pow(dForest / 0.15, 2)) * 0.85) *
+        (1 - Math.exp(-Math.pow(dCave / 0.16, 2)) * 0.88);
+
+      return h * flatFactor + greenBump + lakeDip;
+    }
+
+    function getSurfacePos(dir, extraOffset = 0) {
+      return dir.clone().normalize().multiplyScalar(PLANET_RADIUS + getTerrainHeight(dir) + extraOffset);
+    }
+
+    function makeSurfaceMatrix(dir, towardDir = null) {
+      const up = dir.clone().normalize();
+      let forward;
+      if (towardDir) {
+        forward = towardDir.clone().sub(up.clone().multiplyScalar(towardDir.dot(up)));
+        if (forward.lengthSq() < 1e-5) forward = new THREE.Vector3(0, 0, 1);
+      } else {
+        const ref = Math.abs(up.y) < 0.9 ? new THREE.Vector3(0, 1, 0) : new THREE.Vector3(0, 0, 1);
+        forward = ref.clone().sub(up.clone().multiplyScalar(ref.dot(up)));
+      }
+      forward.normalize();
+      const right = new THREE.Vector3().crossVectors(up, forward).normalize();
+      forward.crossVectors(right, up).normalize();
+      const m = new THREE.Matrix4().makeBasis(right, up, forward);
+      return { matrix: m, right, up, forward };
+    }
+
+    // =========================================================================
+    // HIGH-CONTRAST ZONE PALETTES (BASED ON THE 4 DIFFUSE GRADIENT COLOR CARDS)
+    // =========================================================================
+    const ZONE_PALETTES = {
+      landing: {
+        // Card 1: Deep Periwinkle + Rich Rose Pink + Indigo Shadow
+        name: "SEC-09 Landing Site",
+        swatch: "#636BD6",
+        skyTop: new THREE.Color("#2D347A"),
+        skyMid: new THREE.Color("#5E66CE"),
+        skyHorizon: new THREE.Color("#E28AC0"),
+        skyAccent: new THREE.Color("#969BE7"),
+        fog: new THREE.Color("#6D68B8"),
+        hemiSky: new THREE.Color("#E8B4DC"),
+        hemiGround: new THREE.Color("#2F336B"),
+        sunColor: new THREE.Color("#FFD8EE")
+      },
+      cave: {
+        // Card 2: Deep Aqua-Teal + Rich Peach-Coral + Lime-Gold + Plum Shadow
+        name: "Coral Cavern",
+        swatch: "#E07563",
+        skyTop: new THREE.Color("#1D6E6B"),
+        skyMid: new THREE.Color("#D46B5E"),
+        skyHorizon: new THREE.Color("#D5E663"),
+        skyAccent: new THREE.Color("#3BD1BC"),
+        fog: new THREE.Color("#8C5460"),
+        hemiSky: new THREE.Color("#F5BA9C"),
+        hemiGround: new THREE.Color("#332345"),
+        sunColor: new THREE.Color("#FFE2A8")
+      },
+      forest: {
+        // Card 3: Deep Emerald + Vibrant Grass Green + Lime + Steel Ice-Blue
+        name: "Forest Clearing",
+        swatch: "#2EB854",
+        skyTop: new THREE.Color("#2C5D82"),
+        skyMid: new THREE.Color("#39AD58"),
+        skyHorizon: new THREE.Color("#B4D455"),
+        skyAccent: new THREE.Color("#68C8DC"),
+        fog: new THREE.Color("#3B8C68"),
+        hemiSky: new THREE.Color("#B6E6A2"),
+        hemiGround: new THREE.Color("#1E4548"),
+        sunColor: new THREE.Color("#E4F5A2")
+      },
+      greenhouse: {
+        // Card 3 (Crisp Lime & Emerald Sunlight)
+        name: "Hillside Greenhouse",
+        swatch: "#9BC944",
+        skyTop: new THREE.Color("#2E648A"),
+        skyMid: new THREE.Color("#44BA5E"),
+        skyHorizon: new THREE.Color("#C2DF5C"),
+        skyAccent: new THREE.Color("#79C7E0"),
+        fog: new THREE.Color("#4A946C"),
+        hemiSky: new THREE.Color("#CBEBA6"),
+        hemiGround: new THREE.Color("#234D46"),
+        sunColor: new THREE.Color("#EDF7AE")
+      },
+      lake: {
+        // Card 4: Deep Twilight Mauve + Dusty Rose + Crisp Sky-Lake Blue
+        name: "Lakeside Station",
+        swatch: "#D46E88",
+        skyTop: new THREE.Color("#3D3363"),
+        skyMid: new THREE.Color("#C4637F"),
+        skyHorizon: new THREE.Color("#EA9DB2"),
+        skyAccent: new THREE.Color("#529CD4"),
+        fog: new THREE.Color("#7E587E"),
+        hemiSky: new THREE.Color("#F2A8BD"),
+        hemiGround: new THREE.Color("#2D274D"),
+        sunColor: new THREE.Color("#FFD0DF")
+      }
+    };
+
+    // =========================================================================
+    // PROCEDURAL PBR MICRO-TEXTURES (ROCK BUMP, METAL BRUSH, BARK)
+    // =========================================================================
+    function createNoiseTexture(size = 256, contrast = 45, streakX = 1, streakY = 1) {
+      const cv = document.createElement("canvas");
+      cv.width = size;
+      cv.height = size;
+      const ctx = cv.getContext("2d");
+      const img = ctx.createImageData(size, size);
+      for (let y = 0; y < size; y++) {
+        for (let x = 0; x < size; x++) {
+          const i = (y * size + x) * 4;
+          const n =
+            Math.sin((x / streakX) * 0.25) * Math.cos((y / streakY) * 0.25) * 0.35 +
+            (Math.random() - 0.5) * 0.9;
+          const v = Math.max(0, Math.min(255, Math.floor(128 + n * contrast)));
+          img.data[i] = v;
+          img.data[i + 1] = v;
+          img.data[i + 2] = v;
+          img.data[i + 3] = 255;
+        }
+      }
+      ctx.putImageData(img, 0, 0);
+      const tex = new THREE.CanvasTexture(cv);
+      tex.wrapS = THREE.RepeatWrapping;
+      tex.wrapT = THREE.RepeatWrapping;
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    const rockBumpTex = createNoiseTexture(256, 70, 1, 1);
+    rockBumpTex.repeat.set(16, 16);
+
+    const metalBumpTex = createNoiseTexture(128, 36, 8, 1);
+    metalBumpTex.repeat.set(2, 2);
+
+    const barkBumpTex = createNoiseTexture(128, 80, 1, 6);
+    barkBumpTex.repeat.set(2, 4);
+
+    // Procedural veined translucent leaf texture (inspired by concept art sail-leaves)
+    function createVeinedLeafTexture() {
+      const cv = document.createElement("canvas");
+      cv.width = 256;
+      cv.height = 512;
+      const ctx = cv.getContext("2d");
+      const grad = ctx.createLinearGradient(0, 512, 0, 0);
+      grad.addColorStop(0, "#1f9452");
+      grad.addColorStop(0.5, "#59d68b");
+      grad.addColorStop(1, "#c8ee7a");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, 256, 512);
+      ctx.strokeStyle = "rgba(232, 252, 168, 0.85)";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(128, 512);
+      ctx.quadraticCurveTo(136, 256, 128, 12);
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      for (let i = 1; i <= 11; i++) {
+        const y = 480 - i * 40;
+        ctx.beginPath();
+        ctx.moveTo(128, y);
+        ctx.quadraticCurveTo(70, y - 16, 16, y - 44);
+        ctx.moveTo(128, y);
+        ctx.quadraticCurveTo(186, y - 16, 240, y - 44);
+        ctx.stroke();
+      }
+      const tex = new THREE.CanvasTexture(cv);
+      tex.needsUpdate = true;
+      return tex;
+    }
+    const leafVeinTex = createVeinedLeafTexture();
+
+    // Iridescent Fresnel soap-bubble/glass orb shader material (concept art centerpiece)
+    function createIridescentOrbMaterial() {
+      return new THREE.ShaderMaterial({
+        transparent: true,
+        depthWrite: false,
+        uniforms: {
+          uTime: { value: 0 },
+          uPulse: { value: 0 }
+        },
+        vertexShader: `
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          void main() {
+            vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+            vNormal = normalize(normalMatrix * normal);
+            vViewDir = normalize(-mvPos.xyz);
+            gl_Position = projectionMatrix * mvPos;
+          }
+        `,
+        fragmentShader: `
+          uniform float uTime;
+          uniform float uPulse;
+          varying vec3 vNormal;
+          varying vec3 vViewDir;
+          void main() {
+            float ndv = clamp(dot(normalize(vNormal), normalize(vViewDir)), 0.0, 1.0);
+            float fresnel = pow(1.0 - ndv, 2.2);
+            float shift = fresnel * 3.8 + uTime * 0.65 + uPulse * 1.5;
+            vec3 irid = 0.56 + 0.44 * cos(shift + vec3(0.0, 2.1, 4.2));
+            vec3 core = vec3(0.45, 0.72, 0.96);
+            vec3 col = mix(core, irid * 1.25, 0.35 + fresnel * 0.65);
+            float spec = pow(max(dot(reflect(-normalize(vec3(0.5, 0.8, 0.4)), vNormal), vViewDir), 0.0), 28.0);
+            col += vec3(1.0, 0.97, 0.92) * spec * 0.9;
+            float alpha = clamp(0.28 + fresnel * 0.68 + spec * 0.35 + uPulse * 0.14, 0.0, 0.95);
+            gl_FragColor = vec4(col, alpha);
+          }
+        `
+      });
+    }
+
+    // =========================================================================
+    // PROCEDURAL WEB AUDIO ENGINE
+    // =========================================================================
+    class SoundEngine {
+      constructor() {
+        this.ctx = null;
+        this.muted = false;
+        this.initialized = false;
+        this.master = null;
+        this.padGain = null;
+        this.windGain = null;
+        this.dripTimer = 0;
+        this.beaconTimer = 0;
+        this.stepTimer = 0;
+      }
+
+      init() {
+        if (this.initialized) return;
+        const AudioCtx = window.AudioContext || window.webkitAudioContext;
+        if (!AudioCtx) return;
+        this.ctx = new AudioCtx();
+        this.master = this.ctx.createGain();
+        this.master.gain.value = this.muted ? 0 : 0.42;
+        this.master.connect(this.ctx.destination);
+
+        this.padGain = this.ctx.createGain();
+        this.padGain.gain.value = 0.08;
+        const filter = this.ctx.createBiquadFilter();
+        filter.type = "lowpass";
+        filter.frequency.value = 460;
+        this.padGain.connect(filter);
+        filter.connect(this.master);
+
+        const osc1 = this.ctx.createOscillator();
+        osc1.type = "sine";
+        osc1.frequency.value = 174.61;
+        osc1.connect(this.padGain);
+        osc1.start();
+
+        const osc2 = this.ctx.createOscillator();
+        osc2.type = "triangle";
+        osc2.frequency.value = 261.63;
+        const g2 = this.ctx.createGain();
+        g2.gain.value = 0.35;
+        osc2.connect(g2);
+        g2.connect(this.padGain);
+        osc2.start();
+
+        const bufSize = this.ctx.sampleRate * 2;
+        const noiseBuf = this.ctx.createBuffer(1, bufSize, this.ctx.sampleRate);
+        const data = noiseBuf.getChannelData(0);
+        for (let i = 0; i < bufSize; i++) data[i] = Math.random() * 2 - 1;
+        const noise = this.ctx.createBufferSource();
+        noise.buffer = noiseBuf;
+        noise.loop = true;
+        const windFilter = this.ctx.createBiquadFilter();
+        windFilter.type = "bandpass";
+        windFilter.frequency.value = 520;
+        windFilter.Q.value = 1.6;
+        this.windGain = this.ctx.createGain();
+        this.windGain.gain.value = 0.012;
+        noise.connect(windFilter);
+        windFilter.connect(this.windGain);
+        this.windGain.connect(this.master);
+        noise.start();
+
+        this.initialized = true;
+      }
+
+      setMuted(m) {
+        this.muted = m;
+        if (this.master && this.ctx) {
+          this.master.gain.setTargetAtTime(m ? 0 : 0.42, this.ctx.currentTime, 0.08);
+        }
+      }
+
+      playTone(freq, dur = 0.18, type = "sine", vol = 0.16, slideTo = null) {
+        if (!this.initialized || this.muted || !this.ctx) return;
+        const now = this.ctx.currentTime;
+        const osc = this.ctx.createOscillator();
+        const g = this.ctx.createGain();
+        osc.type = type;
+        osc.frequency.setValueAtTime(freq, now);
+        if (slideTo) osc.frequency.exponentialRampToValueAtTime(slideTo, now + dur);
+        g.gain.setValueAtTime(0.0001, now);
+        g.gain.linearRampToValueAtTime(vol, now + 0.02);
+        g.gain.exponentialRampToValueAtTime(0.0001, now + dur);
+        osc.connect(g);
+        g.connect(this.master);
+        osc.start(now);
+        osc.stop(now + dur + 0.03);
+      }
+
+      playRadioBeep() {
+        this.playTone(980, 0.09, "sine", 0.12);
+        setTimeout(() => this.playTone(1320, 0.12, "sine", 0.10), 110);
+      }
+
+      playDrip(volume = 0.12) {
+        const base = 760 + Math.random() * 260;
+        this.playTone(base, 0.14, "sine", volume, base * 1.48);
+      }
+
+      playBeaconPing(volume = 0.14) {
+        this.playTone(659.25, 0.42, "sine", volume);
+        setTimeout(() => this.playTone(987.77, 0.55, "sine", volume * 0.5), 90);
+      }
+
+      playFootstep() {
+        if (!this.initialized || this.muted || !this.ctx) return;
+        this.playTone(115 + Math.random() * 35, 0.06, "triangle", 0.055, 65);
+      }
+
+      playWindGust() {
+        if (!this.initialized || this.muted || !this.ctx || !this.windGain) return;
+        const now = this.ctx.currentTime;
+        this.windGain.gain.cancelScheduledValues(now);
+        this.windGain.gain.setValueAtTime(0.02, now);
+        this.windGain.gain.linearRampToValueAtTime(0.14, now + 1.1);
+        this.windGain.gain.linearRampToValueAtTime(0.025, now + 4.2);
+        [523.25, 659.25, 783.99].forEach((f, idx) => {
+          setTimeout(() => this.playTone(f, 0.9, "sine", 0.06), 600 + idx * 340);
+        });
+      }
+
+      playTransmissionBeam() {
+        if (!this.initialized || this.muted || !this.ctx) return;
+        const notes = [392.0, 493.88, 587.33, 783.99, 987.77];
+        notes.forEach((n, i) => {
+          setTimeout(() => this.playTone(n, 1.5, "sine", 0.11), i * 240);
+        });
+      }
+
+      updateSpatial(dt, dCave, dLake, dForest, isMoving) {
+        if (!this.initialized || !this.ctx) return;
+        const targetWind = dForest < 0.35 ? 0.036 : 0.012;
+        if (this.windGain) {
+          this.windGain.gain.setTargetAtTime(targetWind, this.ctx.currentTime, 0.4);
+        }
+        if (dCave < 0.32) {
+          this.dripTimer -= dt;
+          if (this.dripTimer <= 0) {
+            const prox = THREE.MathUtils.clamp(1 - dCave / 0.32, 0.08, 1);
+            this.playDrip(0.15 * prox);
+            this.dripTimer = 1.4 + Math.random() * 1.8;
+          }
+        }
+        if (dLake < 0.42) {
+          this.beaconTimer -= dt;
+          if (this.beaconTimer <= 0) {
+            const prox = THREE.MathUtils.clamp(1 - dLake / 0.42, 0.05, 1);
+            this.playBeaconPing(0.14 * prox);
+            this.beaconTimer = 2.4;
+          }
+        }
+        if (isMoving) {
+          this.stepTimer -= dt;
+          if (this.stepTimer <= 0) {
+            this.playFootstep();
+            this.stepTimer = 0.34;
+          }
+        }
+      }
+    }
+
+    const audio = new SoundEngine();
+
+    // =========================================================================
+    // GAME STATE
+    // =========================================================================
+    const state = {
+      phase: "intro",
+      visitedChair: false,
+      visitedCave: false,
+      muralsSeen: [false, false, false],
+      foundMintLeaf: false,
+      visitedLakeSuit: false,
+      sentArrivalMsg: false,
+      sentLeafMsg: false,
+      flashlightOn: false,
+      inCave: false,
+      sitTimer: 0,
+      leavesPartAmount: 0,
+      radioTuned: false,
+      endingTimer: 0,
+      zoomTimer: 0,
+      activeModal: null,
+      activePrompt: null
+    };
+
+    // =========================================================================
+    // THREE.JS SCENE & PBR HIGH-CONTRAST LIGHTING
+    // =========================================================================
+    const container = document.getElementById("canvas-container");
+    const scene = new THREE.Scene();
+    scene.fog = new THREE.FogExp2("#6D68B8", 0.0032);
+
+    const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.25, 450);
+
+    const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.shadowMap.enabled = true;
+    renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    renderer.outputEncoding = THREE.sRGBEncoding;
+    renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure = 1.04;
+    container.appendChild(renderer.domElement);
+
+    // Helper for tactile PBR materials
+    function makePBR(color, opts = {}) {
+      return new THREE.MeshStandardMaterial(Object.assign({
+        color,
+        roughness: 0.62,
+        metalness: 0.08
+      }, opts));
+    }
+
+    // High-contrast three-point planetary lighting (strong directional key + deep colored shadow fill)
+    const hemiLight = new THREE.HemisphereLight("#E8B4DC", "#2F336B", 0.52);
+    scene.add(hemiLight);
+
+    const sunLight = new THREE.DirectionalLight("#FFD8EE", 1.32);
+    sunLight.position.set(95, 110, 62);
+    sunLight.castShadow = true;
+    sunLight.shadow.mapSize.set(2048, 2048);
+    sunLight.shadow.camera.near = 10;
+    sunLight.shadow.camera.far = 260;
+    const sc = 76;
+    sunLight.shadow.camera.left = -sc;
+    sunLight.shadow.camera.right = sc;
+    sunLight.shadow.camera.top = sc;
+    sunLight.shadow.camera.bottom = -sc;
+    sunLight.shadow.bias = -0.0006;
+    scene.add(sunLight);
+
+    // Cool twilight rim light on the far hemisphere for crisp 3D depth & contrast
+    const fillLight = new THREE.DirectionalLight("#6B5CA8", 0.42);
+    fillLight.position.set(-80, -85, -60);
+    scene.add(fillLight);
+
+    // =========================================================================
+    // SKY DOME (HIGH-CONTRAST DIFFUSE GRADIENT SHADER) + STARFIELD
+    // =========================================================================
+    const skyUniforms = {
+      topColor: { value: ZONE_PALETTES.landing.skyTop.clone() },
+      midColor: { value: ZONE_PALETTES.landing.skyMid.clone() },
+      horizonColor: { value: ZONE_PALETTES.landing.skyHorizon.clone() },
+      accentColor: { value: ZONE_PALETTES.landing.skyAccent.clone() },
+      upDir: { value: new THREE.Vector3(0, 1, 0) }
+    };
+    const skyGeo = new THREE.SphereGeometry(260, 36, 28);
+    const skyMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      depthWrite: false,
+      uniforms: skyUniforms,
+      vertexShader: `
+        varying vec3 vWorldPos;
+        void main() {
+          vec4 wp = modelMatrix * vec4(position, 1.0);
+          vWorldPos = normalize(wp.xyz);
+          gl_Position = projectionMatrix * viewMatrix * wp;
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 topColor;
+        uniform vec3 midColor;
+        uniform vec3 horizonColor;
+        uniform vec3 accentColor;
+        uniform vec3 upDir;
+        varying vec3 vWorldPos;
+        void main() {
+          vec3 d = normalize(vWorldPos);
+          float h = dot(d, normalize(upDir));
+          float t1 = smoothstep(-0.28, 0.20, h);
+          float t2 = smoothstep(0.12, 0.78, h);
+          vec3 col = mix(horizonColor, midColor, t1);
+          col = mix(col, topColor, t2);
+          float blobA = smoothstep(0.05, 0.92, sin(d.x * 2.5 + d.z * 2.1) * 0.5 + 0.5);
+          float blobB = smoothstep(0.10, 0.90, cos(d.y * 2.4 - d.x * 2.2) * 0.5 + 0.5);
+          col = mix(col, accentColor, blobA * 0.36);
+          col = mix(col, horizonColor, blobB * (1.0 - smoothstep(-0.05, 0.65, h)) * 0.42);
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `
+    });
+    const skyDome = new THREE.Mesh(skyGeo, skyMat);
+    scene.add(skyDome);
+
+    const starGeo = new THREE.BufferGeometry();
+    const starCount = 520;
+    const starPos = new Float32Array(starCount * 3);
+    for (let i = 0; i < starCount; i++) {
+      const u = Math.random() * 2 - 1;
+      const th = Math.random() * Math.PI * 2;
+      const r = 205 + Math.random() * 35;
+      const s = Math.sqrt(1 - u * u);
+      starPos[i * 3] = r * s * Math.cos(th);
+      starPos[i * 3 + 1] = r * u;
+      starPos[i * 3 + 2] = r * s * Math.sin(th);
+    }
+    starGeo.setAttribute("position", new THREE.BufferAttribute(starPos, 3));
+    const starMat = new THREE.PointsMaterial({ color: 0xfff4fc, size: 1.5, transparent: true, opacity: 0.85 });
+    scene.add(new THREE.Points(starGeo, starMat));
+
+    // =========================================================================
+    // SPHERICAL PLANET MESH WITH HIGH-CONTRAST PBR SURFACE & BUMP TEXTURE
+    // =========================================================================
+    const planetGroup = new THREE.Group();
+    scene.add(planetGroup);
+
+    function buildPlanetMesh() {
+      const geo = new THREE.IcosahedronGeometry(PLANET_RADIUS, 5);
+      const pos = geo.attributes.position;
+      const colors = new Float32Array(pos.count * 3);
+      const v = new THREE.Vector3();
+      const c = new THREE.Color();
+
+      // Deep, rich, high-contrast colors drawn from the 4 color cards
+      const cLandingA = new THREE.Color("#4C54B8"); // Deep periwinkle
+      const cLandingB = new THREE.Color("#C96BA4"); // Rich rose-pink
+      const cForestA  = new THREE.Color("#1E8E43"); // Deep lush emerald
+      const cForestB  = new THREE.Color("#8EB536"); // Rich lime-olive
+      const cGreenA   = new THREE.Color("#2DA84E"); // Vibrant grass green
+      const cGreenB   = new THREE.Color("#3D84B0"); // Deep ice-teal blue
+      const cCaveA    = new THREE.Color("#D46657"); // Rich peach-coral
+      const cCaveB    = new THREE.Color("#1FA696"); // Deep aqua-mint
+      const cLakeA    = new THREE.Color("#B85572"); // Deep dusty rose
+      const cLakeB    = new THREE.Color("#5D508A"); // Twilight plum-lavender
+      const cBaseA    = new THREE.Color("#5452A6"); // Deep indigo-periwinkle
+      const cBaseB    = new THREE.Color("#B8679A"); // Rich rose swirl
+
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i).normalize();
+        const h = getTerrainHeight(v);
+        pos.setXYZ(i, v.x * (PLANET_RADIUS + h), v.y * (PLANET_RADIUS + h), v.z * (PLANET_RADIUS + h));
+
+        const swirl = 0.5 + 0.5 * Math.sin(v.x * 4.5 + v.y * 3.3 - v.z * 3.9);
+        const ridgeShade = THREE.MathUtils.clamp(0.84 + h * 0.14, 0.68, 1.15);
+
+        const cLanding = cLandingA.clone().lerp(cLandingB, swirl * 0.58);
+        const cForest  = cForestA.clone().lerp(cForestB, swirl * 0.56);
+        const cGreen   = cGreenA.clone().lerp(cGreenB, swirl * 0.48);
+        const cCave    = cCaveA.clone().lerp(cCaveB, swirl * 0.46);
+        const cLake    = cLakeA.clone().lerp(cLakeB, swirl * 0.62);
+        const cBase    = cBaseA.clone().lerp(cBaseB, swirl * 0.52);
+
+        const wL = Math.exp(-Math.pow(v.distanceTo(LANDMARKS.landing.dir) / 0.64, 2));
+        const wF = Math.exp(-Math.pow(v.distanceTo(LANDMARKS.forest.dir) / 0.58, 2));
+        const wG = Math.exp(-Math.pow(v.distanceTo(LANDMARKS.greenhouse.dir) / 0.54, 2));
+        const wC = Math.exp(-Math.pow(v.distanceTo(LANDMARKS.cave.dir) / 0.58, 2));
+        const wK = Math.exp(-Math.pow(v.distanceTo(LANDMARKS.lake.dir) / 0.58, 2));
+        const wSum = wL + wF + wG + wC + wK + 0.28;
+
+        c.setRGB(
+          ((cLanding.r * wL + cForest.r * wF + cGreen.r * wG + cCave.r * wC + cLake.r * wK + cBase.r * 0.28) / wSum) * ridgeShade,
+          ((cLanding.g * wL + cForest.g * wF + cGreen.g * wG + cCave.g * wC + cLake.g * wK + cBase.g * 0.28) / wSum) * ridgeShade,
+          ((cLanding.b * wL + cForest.b * wF + cGreen.b * wG + cCave.b * wC + cLake.b * wK + cBase.b * 0.28) / wSum) * ridgeShade
+        );
+        colors[i * 3] = c.r;
+        colors[i * 3 + 1] = c.g;
+        colors[i * 3 + 2] = c.b;
+      }
+
+      geo.setAttribute("color", new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+
+      const mat = new THREE.MeshStandardMaterial({
+        vertexColors: true,
+        roughness: 0.86,
+        metalness: 0.04,
+        bumpMap: rockBumpTex,
+        bumpScale: 0.16
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.receiveShadow = true;
+      planetGroup.add(mesh);
+    }
+    buildPlanetMesh();
+
+    function placeOnSphere(obj, dir, heightOffset = 0, towardDir = null) {
+      const p = getSurfacePos(dir, heightOffset);
+      obj.position.copy(p);
+      const { matrix } = makeSurfaceMatrix(dir, towardDir);
+      obj.quaternion.setFromRotationMatrix(matrix);
+      planetGroup.add(obj);
+      return obj;
+    }
+
+    // =========================================================================
+    // DETAILED REALISTIC PROPS: FACETED CRYSTALS & DETAILED EVA ASTRONAUT
+    // =========================================================================
+    function createCrystalCluster(colorHex, scale = 1) {
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({
+        color: colorHex,
+        emissive: colorHex,
+        emissiveIntensity: 0.28,
+        roughness: 0.16,
+        metalness: 0.22,
+        transparent: true,
+        opacity: 0.88
+      });
+      const baseRock = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.65 * scale, 1),
+        makePBR("#433A5E", { roughness: 0.92, bumpMap: rockBumpTex, bumpScale: 0.08 })
+      );
+      baseRock.scale.set(1.2, 0.45, 1.2);
+      baseRock.position.y = 0.12 * scale;
+      g.add(baseRock);
+
+      const count = 5 + Math.floor(Math.random() * 4);
+      for (let i = 0; i < count; i++) {
+        const h = (1.1 + Math.random() * 2.1) * scale;
+        const r = (0.18 + Math.random() * 0.22) * scale;
+        const shard = new THREE.Group();
+        const shaft = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.88, r, h * 0.72, 6), mat);
+        shaft.position.y = h * 0.36;
+        shaft.castShadow = true;
+        shard.add(shaft);
+        const tip = new THREE.Mesh(new THREE.ConeGeometry(r * 0.88, h * 0.34, 6), mat);
+        tip.position.y = h * 0.72 + h * 0.17;
+        shard.add(tip);
+
+        const ang = (i / count) * Math.PI * 2 + Math.random() * 0.4;
+        const dist = (0.18 + Math.random() * 0.42) * scale;
+        shard.position.set(Math.cos(ang) * dist, 0.1 * scale, Math.sin(ang) * dist);
+        shard.rotation.set((Math.random() - 0.5) * 0.5, ang, (Math.random() - 0.5) * 0.5);
+        g.add(shard);
+      }
+      return g;
+    }
+
+    function buildAstronautMesh(isEmptySuit = false) {
+      const root = new THREE.Group();
+      const suitFabric = makePBR("#C4C2E6", { roughness: 0.72, metalness: 0.08, bumpMap: metalBumpTex, bumpScale: 0.02 });
+      const suitAccent = makePBR("#DF6FA3", { roughness: 0.48, metalness: 0.25 });
+      const darkAlloy  = makePBR("#2F2B42", { roughness: 0.45, metalness: 0.65 });
+      const jointMat   = makePBR("#4D4866", { roughness: 0.58, metalness: 0.35 });
+      const visorMat   = new THREE.MeshStandardMaterial({
+        color: "#F0A848",
+        emissive: "#5E3208",
+        emissiveIntensity: 0.22,
+        roughness: 0.12,
+        metalness: 0.92
+      });
+
+      // Torso + Ribbed Waist + Collar Ring
+      const torso = new THREE.Mesh(new THREE.CylinderGeometry(0.30, 0.33, 0.66, 16), suitFabric);
+      torso.position.y = 0.94;
+      torso.castShadow = true;
+      root.add(torso);
+
+      const waistRing = new THREE.Mesh(new THREE.TorusGeometry(0.32, 0.045, 10, 20), darkAlloy);
+      waistRing.rotation.x = Math.PI / 2;
+      waistRing.position.y = 0.63;
+      root.add(waistRing);
+
+      const collarRing = new THREE.Mesh(new THREE.TorusGeometry(0.26, 0.04, 10, 20), darkAlloy);
+      collarRing.rotation.x = Math.PI / 2;
+      collarRing.position.y = 1.27;
+      root.add(collarRing);
+
+      // Chest Display & Control Unit (DCU) with indicator LEDs
+      const dcu = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.22, 0.14), darkAlloy);
+      dcu.position.set(0, 0.98, 0.29);
+      root.add(dcu);
+      const dcuPlate = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.08, 0.04), suitAccent);
+      dcuPlate.position.set(0, 1.02, 0.35);
+      root.add(dcuPlate);
+      const ledGreen = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), new THREE.MeshBasicMaterial({ color: "#4CE68A" }));
+      ledGreen.position.set(-0.08, 0.93, 0.37);
+      root.add(ledGreen);
+      const ledAmber = new THREE.Mesh(new THREE.SphereGeometry(0.025, 8, 8), new THREE.MeshBasicMaterial({ color: "#F5D062" }));
+      ledAmber.position.set(0.02, 0.93, 0.37);
+      root.add(ledAmber);
+
+      // Detailed PLSS Life-Support Backpack + Twin Canisters + Antenna
+      const pack = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.58, 0.24), suitFabric);
+      pack.position.set(0, 0.98, -0.34);
+      pack.castShadow = true;
+      root.add(pack);
+      const packTrim = new THREE.Mesh(new THREE.BoxGeometry(0.48, 0.10, 0.26), suitAccent);
+      packTrim.position.set(0, 1.18, -0.34);
+      root.add(packTrim);
+      [-0.12, 0.12].forEach((ox) => {
+        const tank = new THREE.Mesh(new THREE.CylinderGeometry(0.075, 0.075, 0.42, 10), darkAlloy);
+        tank.position.set(ox, 0.95, -0.46);
+        root.add(tank);
+      });
+      const ant = new THREE.Mesh(new THREE.CylinderGeometry(0.012, 0.016, 0.46, 6), darkAlloy);
+      ant.position.set(0.18, 1.48, -0.38);
+      root.add(ant);
+      const antTip = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 8), new THREE.MeshBasicMaterial({ color: "#5CE8D2" }));
+      antTip.position.set(0.18, 1.72, -0.38);
+      root.add(antTip);
+
+      // Detailed Helmet Assembly
+      const helmetGroup = new THREE.Group();
+      helmetGroup.position.set(0, 1.52, 0);
+      const helmet = new THREE.Mesh(new THREE.SphereGeometry(0.35, 20, 18), suitFabric);
+      helmet.castShadow = true;
+      helmetGroup.add(helmet);
+
+      const helmetRim = new THREE.Mesh(new THREE.TorusGeometry(0.31, 0.03, 10, 22), darkAlloy);
+      helmetRim.position.set(0, 0.01, 0.14);
+      helmetGroup.add(helmetRim);
+
+      const visorPivot = new THREE.Group();
+      visorPivot.position.set(0, 0.12, 0.04);
+      const visor = new THREE.Mesh(
+        new THREE.SphereGeometry(0.31, 18, 14, -Math.PI * 0.42, Math.PI * 0.84, Math.PI * 0.22, Math.PI * 0.54),
+        visorMat
+      );
+      visor.position.set(0, -0.12, 0.06);
+      visorPivot.add(visor);
+      helmetGroup.add(visorPivot);
+
+      if (isEmptySuit) {
+        const interior = new THREE.Mesh(new THREE.SphereGeometry(0.28, 14, 12), makePBR("#151221", { roughness: 0.95 }));
+        interior.position.set(0, 0, 0.04);
+        helmetGroup.add(interior);
+        const receiver = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.13, 0.14), makePBR("#5B67C9", { metalness: 0.5, roughness: 0.35 }));
+        receiver.position.set(0, -0.02, 0.17);
+        helmetGroup.add(receiver);
+        const rxLens = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.04, 0.05, 10), darkAlloy);
+        rxLens.rotation.x = Math.PI / 2;
+        rxLens.position.set(-0.04, -0.02, 0.25);
+        helmetGroup.add(rxLens);
+        const rxLed = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 8), new THREE.MeshBasicMaterial({ color: "#FFF6DC" }));
+        rxLed.position.set(0.05, 0.02, 0.25);
+        helmetGroup.add(rxLed);
+        root.userData.rxLed = rxLed;
+      }
+      root.add(helmetGroup);
+
+      // Articulated Legs with Knee Pads & Treaded Boots
+      function makeLeg(sideX) {
+        const legG = new THREE.Group();
+        legG.position.set(sideX, 0.60, 0);
+        const thigh = new THREE.Mesh(new THREE.CylinderGeometry(0.115, 0.105, 0.30, 12), suitFabric);
+        thigh.position.y = -0.15;
+        thigh.castShadow = true;
+        legG.add(thigh);
+        const knee = new THREE.Mesh(new THREE.SphereGeometry(0.11, 10, 8), jointMat);
+        knee.position.y = -0.30;
+        legG.add(knee);
+        const shin = new THREE.Mesh(new THREE.CylinderGeometry(0.105, 0.11, 0.24, 12), suitFabric);
+        shin.position.y = -0.42;
+        shin.castShadow = true;
+        legG.add(shin);
+        const boot = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.12, 0.28), darkAlloy);
+        boot.position.set(0, -0.54, 0.05);
+        legG.add(boot);
+        const sole = new THREE.Mesh(new THREE.BoxGeometry(0.19, 0.04, 0.30), suitAccent);
+        sole.position.set(0, -0.60, 0.05);
+        legG.add(sole);
+        return legG;
+      }
+      const leftLeg = makeLeg(-0.155);
+      const rightLeg = makeLeg(0.155);
+      root.add(leftLeg);
+      root.add(rightLeg);
+
+      // Articulated Arms with Pauldrons & Gloves
+      function makeArm(sideX) {
+        const armG = new THREE.Group();
+        armG.position.set(sideX, 1.18, 0);
+        const shoulder = new THREE.Mesh(new THREE.SphereGeometry(0.12, 10, 8), suitAccent);
+        armG.add(shoulder);
+        const upper = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.082, 0.26, 10), suitFabric);
+        upper.position.y = -0.15;
+        upper.castShadow = true;
+        armG.add(upper);
+        const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.085, 8, 8), jointMat);
+        elbow.position.y = -0.28;
+        armG.add(elbow);
+        const fore = new THREE.Mesh(new THREE.CylinderGeometry(0.082, 0.074, 0.22, 10), suitFabric);
+        fore.position.y = -0.39;
+        armG.add(fore);
+        const glove = new THREE.Mesh(new THREE.SphereGeometry(0.082, 10, 8), darkAlloy);
+        glove.position.y = -0.51;
+        armG.add(glove);
+        armG.rotation.z = sideX < 0 ? 0.16 : -0.16;
+        return armG;
+      }
+      const leftArm = makeArm(-0.40);
+      const rightArm = makeArm(0.40);
+      root.add(leftArm);
+      root.add(rightArm);
+
+      root.userData.leftLeg = leftLeg;
+      root.userData.rightLeg = rightLeg;
+      root.userData.leftArm = leftArm;
+      root.userData.rightArm = rightArm;
+      root.userData.visorPivot = visorPivot;
+      root.userData.helmetGroup = helmetGroup;
+      return root;
+    }
+
+    // =========================================================================
+    // LANDMARK 0: SEC-09 LANDING SITE (DETAILED ROCKET + PINK RING PLATFORM + CABLE)
+    // =========================================================================
+    let rocketHatch = null;
+    function buildLandingSite() {
+      const group = new THREE.Group();
+
+      // Monumental Pink Ring Platform with metallic rim, struts & perimeter beacon lights
+      const ringMat = makePBR("#DE77AD", { roughness: 0.36, metalness: 0.35, bumpMap: metalBumpTex, bumpScale: 0.04 });
+      const darkSteel = makePBR("#34304C", { roughness: 0.42, metalness: 0.72 });
+      const periwinkleMetal = makePBR("#6E74D8", { roughness: 0.42, metalness: 0.48 });
+
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(7.0, 0.44, 16, 56), ringMat);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.36;
+      ring.receiveShadow = true;
+      group.add(ring);
+
+      // Raised Pink Halo Arch peeking dramatically over nearby treetops
+      const haloArch = new THREE.Mesh(new THREE.TorusGeometry(8.8, 0.36, 14, 48, Math.PI), ringMat);
+      haloArch.position.set(0, 1.8, -2.6);
+      haloArch.castShadow = true;
+      group.add(haloArch);
+      // Support pylons for arch
+      [-8.8, 8.8].forEach((px) => {
+        const pylon = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.62, 2.2, 10), darkSteel);
+        pylon.position.set(px, 1.0, -2.6);
+        group.add(pylon);
+      });
+
+      // Perimeter glowing guide lights around the landing ring
+      for (let i = 0; i < 12; i++) {
+        const a = (i / 12) * Math.PI * 2;
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.1, 0.55, 8), darkSteel);
+        post.position.set(Math.cos(a) * 7.0, 0.65, Math.sin(a) * 7.0);
+        group.add(post);
+        const bulb = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), new THREE.MeshBasicMaterial({ color: "#F7D89C" }));
+        bulb.position.set(Math.cos(a) * 7.0, 0.96, Math.sin(a) * 7.0);
+        group.add(bulb);
+      }
+
+      // Octagonal reinforced landing deck
+      const pad = new THREE.Mesh(new THREE.CylinderGeometry(5.8, 6.4, 0.36, 16), periwinkleMetal);
+      pad.position.y = 0.16;
+      pad.receiveShadow = true;
+      group.add(pad);
+      const padCenter = new THREE.Mesh(new THREE.RingGeometry(2.6, 3.0, 32), new THREE.MeshBasicMaterial({ color: "#EEC1DD", side: THREE.DoubleSide }));
+      padCenter.rotation.x = -Math.PI / 2;
+      padCenter.position.y = 0.35;
+      group.add(padCenter);
+
+      // Detailed Tall Retro-Futuristic Pink Rocket
+      const rocketGroup = new THREE.Group();
+      const hullPink = makePBR("#D9699E", { roughness: 0.34, metalness: 0.38, bumpMap: metalBumpTex, bumpScale: 0.04 });
+      const trimLilac = makePBR("#B5B2E6", { roughness: 0.36, metalness: 0.45 });
+
+      // Main tapered fuselage
+      const lowerHull = new THREE.Mesh(new THREE.CylinderGeometry(2.05, 2.45, 4.6, 24), hullPink);
+      lowerHull.position.y = 4.6;
+      lowerHull.castShadow = true;
+      rocketGroup.add(lowerHull);
+
+      const upperHull = new THREE.Mesh(new THREE.CylinderGeometry(1.42, 2.05, 4.8, 24), hullPink);
+      upperHull.position.y = 9.3;
+      upperHull.castShadow = true;
+      rocketGroup.add(upperHull);
+
+      // Structural fuselage bands
+      [2.6, 6.9, 11.6].forEach((ry, idx) => {
+        const rad = [2.44, 2.06, 1.44][idx];
+        const band = new THREE.Mesh(new THREE.TorusGeometry(rad, 0.11, 10, 28), darkSteel);
+        band.rotation.x = Math.PI / 2;
+        band.position.y = ry;
+        rocketGroup.add(band);
+      });
+
+      const stripe = new THREE.Mesh(new THREE.CylinderGeometry(1.88, 2.02, 1.3, 24), trimLilac);
+      stripe.position.y = 7.6;
+      rocketGroup.add(stripe);
+
+      // Nose cone + telemetry spire
+      const nose = new THREE.Mesh(new THREE.ConeGeometry(1.42, 4.4, 24), trimLilac);
+      nose.position.y = 13.9;
+      nose.castShadow = true;
+      rocketGroup.add(nose);
+
+      const spire = new THREE.Mesh(new THREE.CylinderGeometry(0.05, 0.14, 3.0, 10), makePBR("#E6C86E", { metalness: 0.8, roughness: 0.25 }));
+      spire.position.y = 17.2;
+      rocketGroup.add(spire);
+      const spireOrb = new THREE.Mesh(new THREE.SphereGeometry(0.18, 12, 12), new THREE.MeshBasicMaterial({ color: "#FFE69C" }));
+      spireOrb.position.y = 18.7;
+      rocketGroup.add(spireOrb);
+
+      // Engine thruster bells underneath
+      for (let i = 0; i < 3; i++) {
+        const a = (i * Math.PI * 2) / 3;
+        const nozzle = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.56, 1.15, 14), darkSteel);
+        nozzle.position.set(Math.cos(a) * 0.85, 1.85, Math.sin(a) * 0.85);
+        rocketGroup.add(nozzle);
+      }
+
+      // Bolted Porthole Viewport
+      const winFrame = new THREE.Mesh(new THREE.TorusGeometry(0.68, 0.13, 12, 24), darkSteel);
+      winFrame.position.set(0, 9.4, 1.78);
+      rocketGroup.add(winFrame);
+      const winGlass = new THREE.Mesh(
+        new THREE.CircleGeometry(0.64, 20),
+        new THREE.MeshStandardMaterial({ color: "#4DA2D6", emissive: "#214C6E", emissiveIntensity: 0.4, roughness: 0.1, metalness: 0.85 })
+      );
+      winGlass.position.set(0, 9.4, 1.76);
+      rocketGroup.add(winGlass);
+
+      // 3 Articulated Hydraulic Landing Legs + Footpads
+      for (let i = 0; i < 3; i++) {
+        const ang = (i * Math.PI * 2) / 3 + 0.5;
+        const legG = new THREE.Group();
+        legG.rotation.y = ang;
+        const fin = new THREE.Mesh(new THREE.BoxGeometry(0.38, 4.4, 1.75), hullPink);
+        fin.position.set(0, 3.4, 2.45);
+        fin.rotation.x = 0.24;
+        fin.castShadow = true;
+        legG.add(fin);
+        const piston = new THREE.Mesh(new THREE.CylinderGeometry(0.14, 0.16, 3.4, 10), darkSteel);
+        piston.position.set(0, 1.75, 3.15);
+        piston.rotation.x = -0.18;
+        legG.add(piston);
+        const foot = new THREE.Mesh(new THREE.CylinderGeometry(0.58, 0.68, 0.22, 12), darkSteel);
+        foot.position.set(0, 0.28, 3.45);
+        legG.add(foot);
+        rocketGroup.add(legG);
+      }
+
+      // Access Hatch + Descent Ladder
+      const hatchFrame = new THREE.Mesh(new THREE.BoxGeometry(1.48, 2.28, 0.18), darkSteel);
+      hatchFrame.position.set(0, 3.8, 2.34);
+      rocketGroup.add(hatchFrame);
+      rocketHatch = new THREE.Group();
+      rocketHatch.position.set(-0.66, 3.8, 2.42);
+      const hatchDoor = new THREE.Mesh(new THREE.BoxGeometry(1.32, 2.1, 0.14), trimLilac);
+      hatchDoor.position.set(0.66, 0, 0);
+      rocketHatch.add(hatchDoor);
+      rocketGroup.add(rocketHatch);
+
+      // Ladder rungs down to the deck
+      [-0.36, 0.36].forEach((lx) => {
+        const rail = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.035, 2.8, 8), darkSteel);
+        rail.position.set(lx, 1.5, 2.58);
+        rail.rotation.x = 0.18;
+        rocketGroup.add(rail);
+      });
+      for (let r = 0; r < 6; r++) {
+        const rung = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 0.72, 8), darkSteel);
+        rung.rotation.z = Math.PI / 2;
+        rung.position.set(0, 0.48 + r * 0.42, 2.78 - r * 0.08);
+        rocketGroup.add(rung);
+      }
+
+      rocketGroup.position.set(-1.3, 0, -1.5);
+      group.add(rocketGroup);
+
+      // Vibrant crystal clusters framing the landing pad
+      const c1 = createCrystalCluster("#8288F0", 1.35);
+      c1.position.set(7.6, 0, 4.0);
+      group.add(c1);
+      const c2 = createCrystalCluster("#EC85BC", 1.05);
+      c2.position.set(-8.4, 0, 4.8);
+      group.add(c2);
+
+      placeOnSphere(group, LANDMARKS.landing.dir, 0, LANDMARKS.forest.dir);
+
+      // Old insulated power cable snaking along the surface toward Forest Clearing
+      const cablePoints = [];
+      for (let i = 0; i <= 48; i++) {
+        const t = i / 48;
+        const d = LANDMARKS.landing.dir.clone().lerp(LANDMARKS.forest.dir, t).normalize();
+        const side = new THREE.Vector3(1, 0, 0);
+        d.addScaledVector(side, Math.sin(t * Math.PI * 5) * 0.026 * Math.sin(t * Math.PI)).normalize();
+        cablePoints.push(getSurfacePos(d, 0.11));
+      }
+      const cableCurve = new THREE.CatmullRomCurve3(cablePoints);
+      const cableGeo = new THREE.TubeGeometry(cableCurve, 72, 0.095, 8, false);
+      const cableMesh = new THREE.Mesh(cableGeo, makePBR("#2F2A44", { roughness: 0.55, metalness: 0.35 }));
+      cableMesh.castShadow = true;
+      planetGroup.add(cableMesh);
+    }
+    buildLandingSite();
+
+    // =========================================================================
+    // LANDMARK 1: FOREST CLEARING · DETAILED TREES, FOLDING CHAIR & LEAF WALL
+    // =========================================================================
+    const partingLeaves = [];
+    let chairWorldPos = new THREE.Vector3();
+
+    function buildDetailedTree(height = 10.5, scale = 1) {
+      const tree = new THREE.Group();
+      const trunkMat = makePBR("#3C6385", { roughness: 0.88, bumpMap: barkBumpTex, bumpScale: 0.14 });
+      const leafDark = makePBR("#1F9447", { roughness: 0.68, transparent: true, opacity: 0.94 });
+      const leafBright = makePBR("#4CD466", { roughness: 0.58, transparent: true, opacity: 0.90 });
+      const leafLime = makePBR("#A5CF4C", { roughness: 0.55, transparent: true, opacity: 0.88 });
+
+      // Tapered curved trunk + buttress roots
+      const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.20 * scale, 0.52 * scale, height, 10), trunkMat);
+      trunk.position.y = height * 0.5;
+      trunk.castShadow = true;
+      trunk.receiveShadow = true;
+      tree.add(trunk);
+
+      for (let r = 0; r < 4; r++) {
+        const a = (r / 4) * Math.PI * 2 + 0.3;
+        const root = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * scale, 0.24 * scale, 1.8 * scale, 7), trunkMat);
+        root.position.set(Math.cos(a) * 0.55 * scale, 0.4 * scale, Math.sin(a) * 0.55 * scale);
+        root.rotation.set(Math.sin(a) * 0.55, 0, -Math.cos(a) * 0.55);
+        tree.add(root);
+      }
+
+      // Organic diverging upper boughs + layered foliage clusters
+      const boughCount = 4;
+      for (let i = 0; i < boughCount; i++) {
+        const a = (i / boughCount) * Math.PI * 2 + height;
+        const bLen = (2.4 + (i % 2) * 0.8) * scale;
+        const bough = new THREE.Mesh(new THREE.CylinderGeometry(0.08 * scale, 0.17 * scale, bLen, 7), trunkMat);
+        const by = height * (0.64 + (i % 3) * 0.08);
+        bough.position.set(Math.cos(a) * bLen * 0.35, by, Math.sin(a) * bLen * 0.35);
+        bough.rotation.set(Math.sin(a) * 0.65, 0, -Math.cos(a) * 0.65);
+        tree.add(bough);
+
+        const cMat = i % 3 === 0 ? leafLime : (i % 2 === 0 ? leafBright : leafDark);
+        const puff = new THREE.Mesh(new THREE.IcosahedronGeometry((1.85 + (i % 2) * 0.55) * scale, 1), cMat);
+        puff.scale.set(1.25, 0.62, 1.25);
+        puff.position.set(Math.cos(a) * bLen * 0.72, by + 0.9 * scale, Math.sin(a) * bLen * 0.72);
+        puff.castShadow = true;
+        tree.add(puff);
+      }
+      // Crown canopy
+      const crown = new THREE.Mesh(new THREE.IcosahedronGeometry(2.5 * scale, 1), leafBright);
+      crown.scale.set(1.2, 0.68, 1.2);
+      crown.position.y = height + 0.45 * scale;
+      crown.castShadow = true;
+      tree.add(crown);
+
+      return tree;
+    }
+
+    function buildForestGlade() {
+      const group = new THREE.Group();
+
+      const treeSpots = [
+        [-7.5, -3.5, 11.4], [-9.4, 2.0, 12.6], [-6.8, 6.2, 10.6],
+        [7.2, -3.2, 11.0],  [9.2, 1.8, 12.8],  [6.8, 6.4, 10.4],
+        [-11.5, -7.0, 10.0], [11.2, -6.5, 10.4]
+      ];
+      treeSpots.forEach(([x, z, h]) => {
+        const t = buildDetailedTree(h, 0.95 + Math.random() * 0.22);
+        t.position.set(x, 0, z);
+        group.add(t);
+      });
+
+      // Detailed Faded Camp Folding Chair with crossed aluminum tubes, armrests & silver astronaut-tape wrap
+      const chair = new THREE.Group();
+      const alumMat = makePBR("#8F98AD", { roughness: 0.34, metalness: 0.78 });
+      const canvasMat = makePBR("#D99482", { roughness: 0.88, metalness: 0.02, bumpMap: metalBumpTex, bumpScale: 0.04 });
+      const tapeMat = makePBR("#D6DFE8", { roughness: 0.32, metalness: 0.55 });
+
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(1.12, 0.07, 1.02), canvasMat);
+      seat.position.set(0, 0.68, 0);
+      seat.rotation.x = -0.07;
+      seat.castShadow = true;
+      chair.add(seat);
+
+      const back = new THREE.Mesh(new THREE.BoxGeometry(1.12, 1.08, 0.07), canvasMat);
+      back.position.set(0, 1.20, -0.50);
+      back.rotation.x = -0.22;
+      back.castShadow = true;
+      chair.add(back);
+
+      // Armrests
+      [-0.58, 0.58].forEach((ax) => {
+        const arm = new THREE.Mesh(new THREE.BoxGeometry(0.11, 0.06, 0.98), alumMat);
+        arm.position.set(ax, 1.02, -0.02);
+        chair.add(arm);
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.032, 0.032, 0.38, 8), alumMat);
+        post.position.set(ax, 0.84, 0.42);
+        chair.add(post);
+      });
+
+      // Crossed folding X-legs + layered silver astronaut duct tape on front-right leg!
+      const legCoords = [[-0.52, 0.44], [0.52, 0.44], [-0.52, -0.44], [0.52, -0.44]];
+      legCoords.forEach(([lx, lz], idx) => {
+        const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.036, 0.036, 0.82, 10), alumMat);
+        leg.position.set(lx, 0.36, lz);
+        leg.rotation.x = lz > 0 ? 0.14 : -0.14;
+        chair.add(leg);
+        if (idx === 1) {
+          for (let w = 0; w < 4; w++) {
+            const band = new THREE.Mesh(new THREE.CylinderGeometry(0.062, 0.064, 0.09, 12), tapeMat);
+            band.position.set(lx, 0.22 + w * 0.085, lz - 0.02 + w * 0.012);
+            band.rotation.x = 0.14;
+            chair.add(band);
+          }
+        }
+      });
+
+      chair.position.set(0, 0, 0.5);
+      group.add(chair);
+
+      // Lush translucent parting leaf curtain facing Lakeside Beacon (+Z)
+      const curtainMat = new THREE.MeshStandardMaterial({
+        map: leafVeinTex,
+        emissive: "#1c5e3a",
+        emissiveIntensity: 0.22,
+        roughness: 0.36,
+        metalness: 0.06,
+        transparent: true,
+        opacity: 0.92,
+        side: THREE.DoubleSide
+      });
+      const veinMat = makePBR("#B5DB54", { roughness: 0.45 });
+
+      for (let i = 0; i < 12; i++) {
+        const side = i % 2 === 0 ? -1 : 1;
+        const col = Math.floor(i / 2);
+        const pivot = new THREE.Group();
+        const baseX = side * (0.45 + col * 0.95);
+        const baseY = 1.6 + (i % 3) * 1.15;
+        pivot.position.set(baseX, baseY, 5.2 + (i % 2) * 0.45);
+
+        const leafGeo = new THREE.SphereGeometry(1.65, 10, 8);
+        leafGeo.scale(1.02, 1.38, 0.14);
+        const leaf = new THREE.Mesh(leafGeo, curtainMat);
+        leaf.castShadow = true;
+        pivot.add(leaf);
+
+        const vein = new THREE.Mesh(new THREE.CylinderGeometry(0.03, 0.05, 2.8, 6), veinMat);
+        pivot.add(vein);
+
+        pivot.userData = { baseX, side, delay: (5 - col) * 0.14 };
+        partingLeaves.push(pivot);
+        group.add(pivot);
+      }
+
+      const cr = createCrystalCluster("#3DE0B8", 1.15);
+      cr.position.set(-4.5, 0, -2.5);
+      group.add(cr);
+
+      placeOnSphere(group, LANDMARKS.forest.dir, 0, LANDMARKS.lake.dir);
+      group.updateMatrixWorld(true);
+      chairWorldPos.copy(chair.getWorldPosition(new THREE.Vector3()));
+    }
+    buildForestGlade();
+
+    // =========================================================================
+    // LANDMARK 2: CORAL CAVERN · SCULPTED CORAL, COFFEE POT & PHOSPHOR MURALS
+    // =========================================================================
+    const muralMeshes = [];
+    let caveCenterWorld = new THREE.Vector3();
+
+    function createMuralTexture(kind) {
+      const cv = document.createElement("canvas");
+      cv.width = 256;
+      cv.height = 256;
+      const ctx = cv.getContext("2d");
+      ctx.clearRect(0, 0, 256, 256);
+
+      ctx.strokeStyle = "#62F7D8";
+      ctx.fillStyle = "#62F7D8";
+      ctx.lineWidth = 7;
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+      ctx.shadowColor = "#38E8C8";
+      ctx.shadowBlur = 16;
+
+      if (kind === 0) {
+        ctx.beginPath();
+        ctx.moveTo(46, 192);
+        ctx.quadraticCurveTo(128, 178, 212, 196);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.ellipse(128, 152, 22, 32, 0.25, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(132, 120);
+        ctx.quadraticCurveTo(148, 95, 134, 82);
+        ctx.stroke();
+      } else if (kind === 1) {
+        ctx.save();
+        ctx.translate(104, 96);
+        ctx.rotate(0.55);
+        ctx.strokeRect(-26, -32, 52, 62);
+        ctx.beginPath();
+        ctx.arc(-28, 0, 16, Math.PI * 0.5, Math.PI * 1.5);
+        ctx.stroke();
+        ctx.restore();
+        [[142, 128], [156, 152], [148, 174]].forEach(([x, y]) => {
+          ctx.beginPath();
+          ctx.arc(x, y, 5.5, 0, Math.PI * 2);
+          ctx.fill();
+        });
+        ctx.beginPath();
+        ctx.moveTo(150, 212);
+        ctx.lineTo(150, 188);
+        ctx.moveTo(150, 198);
+        ctx.quadraticCurveTo(170, 184, 174, 196);
+        ctx.stroke();
+      } else {
+        ctx.beginPath();
+        ctx.moveTo(40, 206);
+        ctx.lineTo(216, 204);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.arc(96, 114, 18, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(96, 132);
+        ctx.lineTo(88, 168);
+        ctx.lineTo(116, 168);
+        ctx.lineTo(112, 202);
+        ctx.moveTo(88, 168);
+        ctx.lineTo(82, 202);
+        ctx.moveTo(94, 146);
+        ctx.lineTo(122, 156);
+        ctx.stroke();
+        ctx.beginPath();
+        ctx.moveTo(174, 204);
+        ctx.lineTo(174, 174);
+        ctx.moveTo(174, 186);
+        ctx.quadraticCurveTo(192, 172, 196, 184);
+        ctx.stroke();
+      }
+
+      const tex = new THREE.CanvasTexture(cv);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    function buildCoralCave() {
+      const group = new THREE.Group();
+      const creamCoral = makePBR("#D5E36A", { roughness: 0.78, bumpMap: rockBumpTex, bumpScale: 0.14 });
+      const peachCoral = makePBR("#DC6E60", { roughness: 0.76, bumpMap: rockBumpTex, bumpScale: 0.16 });
+      const midMauve   = makePBR("#8A546E", { roughness: 0.85, bumpMap: rockBumpTex, bumpScale: 0.18, side: THREE.DoubleSide });
+      const deepPlum   = makePBR("#433154", { roughness: 0.90, bumpMap: rockBumpTex, bumpScale: 0.20, side: THREE.DoubleSide });
+
+      // Monumental branching coral arch
+      const archMain = new THREE.Mesh(new THREE.TorusGeometry(6.8, 1.48, 14, 32, Math.PI), peachCoral);
+      archMain.position.set(0, 0.8, 6.2);
+      archMain.castShadow = true;
+      archMain.receiveShadow = true;
+      group.add(archMain);
+
+      const branchSpecs = [
+        [-4.2, 7.6, 5.8, 0.68, 6.0, 0.36],
+        [4.5, 8.2, 6.0, 0.74, 6.8, -0.34],
+        [-1.8, 9.2, 6.2, 0.54, 5.0, 0.15],
+        [2.2, 9.6, 5.5, 0.58, 5.4, -0.19],
+        [0, 8.5, 2.2, 0.70, 5.6, 0.05]
+      ];
+      branchSpecs.forEach(([x, y, z, r, h, rz]) => {
+        const mat = Math.abs(x) > 3 ? peachCoral : creamCoral;
+        const b = new THREE.Mesh(new THREE.CylinderGeometry(r * 0.45, r, h, 10), mat);
+        b.position.set(x, y, z);
+        b.rotation.z = rz;
+        b.castShadow = true;
+        group.add(b);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(r * 0.52, 8, 8), mat);
+        cap.position.set(x - Math.sin(rz) * h * 0.5, y + Math.cos(rz) * h * 0.5, z);
+        group.add(cap);
+      });
+
+      // Narrowing ribbed tunnel shells
+      const rings = [
+        { z: 3.5, r: 5.4, len: 4.5, mat: makePBR("#C96566", { roughness: 0.82, bumpMap: rockBumpTex, bumpScale: 0.16, side: THREE.DoubleSide }) },
+        { z: -0.6, r: 4.5, len: 4.8, mat: midMauve },
+        { z: -4.8, r: 3.4, len: 4.8, mat: makePBR("#5E436E", { roughness: 0.88, bumpMap: rockBumpTex, bumpScale: 0.18, side: THREE.DoubleSide }) },
+        { z: -8.6, r: 2.4, len: 4.0, mat: deepPlum }
+      ];
+      rings.forEach(({ z, r, len, mat }) => {
+        const shell = new THREE.Mesh(new THREE.CylinderGeometry(r, r * 1.06, len, 18, 1, true, 0, Math.PI), mat);
+        shell.rotation.z = Math.PI / 2;
+        shell.rotation.y = Math.PI / 2;
+        shell.position.set(0, 0.2, z);
+        group.add(shell);
+      });
+
+      // Stalactites hanging inside the cave
+      [[-1.2, 3.6, -1.5], [1.1, 3.1, -4.5], [-0.4, 2.3, -7.8]].forEach(([sx, sy, sz]) => {
+        const stal = new THREE.Mesh(new THREE.ConeGeometry(0.28, 1.35, 7), deepPlum);
+        stal.rotation.x = Math.PI;
+        stal.position.set(sx, sy, sz);
+        group.add(stal);
+      });
+
+      // Dead-end rock wall
+      const backRock = new THREE.Mesh(new THREE.DodecahedronGeometry(3.3, 1), deepPlum);
+      backRock.position.set(0, 1.4, -10.4);
+      group.add(backRock);
+
+      // Entrance Stone Table + Detailed Camp Coffee Pot (spout, lid, astronaut-buckle handle, cup ring stain)
+      const ledge = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.85, 0.92, 10), creamCoral);
+      ledge.position.set(4.1, 0.44, 7.6);
+      ledge.receiveShadow = true;
+      ledge.castShadow = true;
+      group.add(ledge);
+
+      const potGroup = new THREE.Group();
+      potGroup.position.set(3.85, 0.90, 7.55);
+      const steelPot = makePBR("#AAB4C4", { roughness: 0.28, metalness: 0.85, bumpMap: metalBumpTex, bumpScale: 0.02 });
+      const potBody = new THREE.Mesh(new THREE.CylinderGeometry(0.23, 0.34, 0.56, 16), steelPot);
+      potBody.position.y = 0.28;
+      potBody.castShadow = true;
+      potGroup.add(potBody);
+      const potLid = new THREE.Mesh(new THREE.ConeGeometry(0.24, 0.15, 16), makePBR("#5B6378", { roughness: 0.35, metalness: 0.78 }));
+      potLid.position.y = 0.63;
+      potGroup.add(potLid);
+      const lidKnob = new THREE.Mesh(new THREE.SphereGeometry(0.05, 8, 8), makePBR("#2A2638", { roughness: 0.5 }));
+      lidKnob.position.y = 0.72;
+      potGroup.add(lidKnob);
+      // Spout
+      const spout = new THREE.Mesh(new THREE.CylinderGeometry(0.035, 0.06, 0.32, 8), steelPot);
+      spout.position.set(-0.26, 0.40, 0);
+      spout.rotation.z = 0.72;
+      potGroup.add(spout);
+      // Astronaut suit clasp handle
+      const buckleHandle = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.042, 8, 14, Math.PI * 1.2), makePBR("#DE6EA3", { roughness: 0.35, metalness: 0.55 }));
+      buckleHandle.position.set(0.27, 0.32, 0);
+      buckleHandle.rotation.z = -Math.PI * 0.6;
+      potGroup.add(buckleHandle);
+      group.add(potGroup);
+
+      // Circular coffee cup stain on the rock
+      const cupStain = new THREE.Mesh(
+        new THREE.RingGeometry(0.14, 0.19, 24),
+        new THREE.MeshBasicMaterial({ color: "#4A2E22", side: THREE.DoubleSide, transparent: true, opacity: 0.78 })
+      );
+      cupStain.rotation.x = -Math.PI / 2;
+      cupStain.position.set(4.55, 0.905, 7.75);
+      group.add(cupStain);
+
+      // Three Phosphor Mineral Murals
+      const muralConfigs = [
+        { pos: [-3.8, 2.2, 0.6],  rotY: Math.PI * 0.48,  title: "Mural I · A single seed" },
+        { pos: [3.0, 2.0, -3.4],  rotY: -Math.PI * 0.48, title: "Mural II · A cup watering it" },
+        { pos: [-2.1, 1.8, -7.2], rotY: Math.PI * 0.42,  title: "Mural III · Someone crouching and waiting" }
+      ];
+      muralConfigs.forEach((cfg, idx) => {
+        const tex = createMuralTexture(idx);
+        const mat = new THREE.MeshBasicMaterial({
+          map: tex,
+          transparent: true,
+          opacity: 0.025,
+          depthWrite: false,
+          side: THREE.DoubleSide
+        });
+        const plane = new THREE.Mesh(new THREE.PlaneGeometry(2.4, 2.4), mat);
+        plane.position.set(cfg.pos[0], cfg.pos[1], cfg.pos[2]);
+        plane.rotation.y = cfg.rotY;
+        plane.userData = { index: idx, title: cfg.title, glow: 0 };
+        muralMeshes.push(plane);
+        group.add(plane);
+      });
+
+      const cc = createCrystalCluster("#3CE2C8", 1.3);
+      cc.position.set(-5.8, 0, 8.2);
+      group.add(cc);
+
+      placeOnSphere(group, LANDMARKS.cave.dir, 0, LANDMARKS.landing.dir);
+      group.updateMatrixWorld(true);
+      caveCenterWorld.copy(group.localToWorld(new THREE.Vector3(0, 1.5, -2.5)));
+    }
+    buildCoralCave();
+
+    // =========================================================================
+    // LANDMARK 3: HILLSIDE GREENHOUSE · SALVAGED PORTHOLE & MINT LEAF
+    // =========================================================================
+    let greenhouseGlassMat = null;
+    let greenhouseWorldPos = new THREE.Vector3();
+
+    function buildHillsideGreenhouse() {
+      const group = new THREE.Group();
+      const frameMat = makePBR("#4D6073", { roughness: 0.42, metalness: 0.72, bumpMap: metalBumpTex, bumpScale: 0.03 });
+      const hullMat  = makePBR("#8497AD", { roughness: 0.48, metalness: 0.58, bumpMap: metalBumpTex, bumpScale: 0.04 });
+
+      const box = new THREE.Group();
+      box.rotation.x = 0.14;
+
+      const tray = new THREE.Mesh(new THREE.BoxGeometry(3.5, 0.58, 2.5), makePBR("#544337", { roughness: 0.92, bumpMap: rockBumpTex, bumpScale: 0.1 }));
+      tray.position.y = 0.29;
+      tray.castShadow = true;
+      tray.receiveShadow = true;
+      box.add(tray);
+
+      const backWall = new THREE.Mesh(new THREE.BoxGeometry(3.5, 2.45, 0.20), hullMat);
+      backWall.position.set(0, 1.48, -1.16);
+      backWall.castShadow = true;
+      box.add(backWall);
+
+      const leftWall = new THREE.Mesh(new THREE.BoxGeometry(0.20, 2.25, 2.35), frameMat);
+      leftWall.position.set(-1.68, 1.38, 0);
+      box.add(leftWall);
+
+      const rightWall = new THREE.Mesh(new THREE.BoxGeometry(0.20, 2.25, 2.35), frameMat);
+      rightWall.position.set(1.68, 1.38, 0);
+      box.add(rightWall);
+
+      const roof = new THREE.Mesh(new THREE.BoxGeometry(3.75, 0.18, 2.7), frameMat);
+      roof.position.set(0, 2.58, -0.05);
+      roof.rotation.x = 0.18;
+      roof.castShadow = true;
+      box.add(roof);
+
+      // Bolted circular spacecraft porthole ring
+      const portholeRing = new THREE.Mesh(new THREE.TorusGeometry(0.92, 0.14, 14, 28), frameMat);
+      portholeRing.position.set(0, 1.45, 1.18);
+      box.add(portholeRing);
+      for (let b = 0; b < 8; b++) {
+        const a = (b / 8) * Math.PI * 2;
+        const bolt = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.045, 0.12, 6), hullMat);
+        bolt.rotation.x = Math.PI / 2;
+        bolt.position.set(Math.cos(a) * 0.92, 1.45 + Math.sin(a) * 0.92, 1.26);
+        box.add(bolt);
+      }
+
+      greenhouseGlassMat = new THREE.MeshStandardMaterial({
+        color: "#C4DDD5",
+        roughness: 0.78,
+        metalness: 0.15,
+        transparent: true,
+        opacity: 0.88
+      });
+      const glassPane = new THREE.Mesh(new THREE.PlaneGeometry(3.12, 2.04), greenhouseGlassMat);
+      glassPane.position.set(0, 1.45, 1.14);
+      box.add(glassPane);
+
+      // Withered Earth plants inside
+      const dryMat = makePBR("#6E5840", { roughness: 0.92 });
+      [-0.9, -0.45, 0.85].forEach((px) => {
+        const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.04, 0.72, 6), dryMat);
+        stem.position.set(px, 0.86, 0.1);
+        stem.rotation.z = px * 0.42;
+        box.add(stem);
+      });
+
+      // Vivid grass-green Mint Sprout inside!
+      const mintMat = makePBR("#2BD656", { roughness: 0.42, emissive: "#105E24", emissiveIntensity: 0.35 });
+      const mintStem = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.032, 0.65, 8), mintMat);
+      mintStem.position.set(0.12, 0.84, 0.25);
+      box.add(mintStem);
+      const mintLeaf = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 8), mintMat);
+      mintLeaf.scale.set(1.35, 0.24, 0.85);
+      mintLeaf.position.set(0.28, 1.10, 0.28);
+      mintLeaf.rotation.z = 0.35;
+      box.add(mintLeaf);
+
+      const tag = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.46, 0.04), makePBR("#DFD4BE", { roughness: 0.85 }));
+      tag.position.set(0.64, 0.78, 0.38);
+      tag.rotation.z = -0.15;
+      box.add(tag);
+
+      group.add(box);
+
+      const t1 = buildDetailedTree(8.6, 0.85);
+      t1.position.set(-5.2, 0, -2.5);
+      group.add(t1);
+      const cr = createCrystalCluster("#A8DB48", 1.05);
+      cr.position.set(4.2, 0, 1.8);
+      group.add(cr);
+
+      placeOnSphere(group, LANDMARKS.greenhouse.dir, 0, LANDMARKS.landing.dir);
+      group.updateMatrixWorld(true);
+      greenhouseWorldPos.copy(group.getWorldPosition(new THREE.Vector3()));
+    }
+    buildHillsideGreenhouse();
+
+    // =========================================================================
+    // LANDMARK 4: LAKESIDE STATION · LAKE, BEACON TOWER, LOG TERMINAL & EMPTY SUIT
+    // =========================================================================
+    const reactiveDevices = {
+      radioDishes: [],
+      crescentOrbs: [],
+      crescentMugs: [],
+      antiGravTowers: [],
+      windChimes: [],
+      skySatellites: [],
+      skyIslands: [],
+      iridMaterials: []
+    };
+    let lakeBeaconBulb = null;
+    let lakeBeaconGlow = null;
+    let lakeBeaconWorldPos = new THREE.Vector3();
+    let emptySuitObj = null;
+    let emptySuitWorldPos = new THREE.Vector3();
+    let terminalWorldPos = new THREE.Vector3();
+
+    function buildLakesideStation() {
+      const group = new THREE.Group();
+
+      // Deep sky-blue reflective lake surface
+      const lakeMat = new THREE.MeshStandardMaterial({
+        color: "#4392CE",
+        emissive: "#234978",
+        emissiveIntensity: 0.32,
+        roughness: 0.12,
+        metalness: 0.65,
+        transparent: true,
+        opacity: 0.94
+      });
+      const lakeDisc = new THREE.Mesh(new THREE.CylinderGeometry(11.6, 11.6, 0.32, 48), lakeMat);
+      lakeDisc.position.set(0, -0.35, -3.5);
+      lakeDisc.receiveShadow = true;
+      group.add(lakeDisc);
+
+      // Basalt shoreline outcrops
+      const shoreMat = makePBR("#4F456E", { roughness: 0.90, bumpMap: rockBumpTex, bumpScale: 0.18 });
+      [[-8.5, -10.5, 2.5], [0.5, -13.2, 3.4], [9.2, -9.8, 2.7], [-11.5, -2.5, 2.0]].forEach(([x, z, r]) => {
+        const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(r, 1), shoreMat);
+        rock.scale.y = 0.62;
+        rock.position.set(x, r * 0.25, z);
+        rock.castShadow = true;
+        rock.receiveShadow = true;
+        group.add(rock);
+      });
+
+      // Detailed Tripod Beacon Tower + Solar Wing + Warm-White Fresnel Lens
+      const beaconRock = new THREE.Mesh(new THREE.DodecahedronGeometry(1.8, 1), shoreMat);
+      beaconRock.position.set(4.4, 0.75, 4.2);
+      beaconRock.castShadow = true;
+      group.add(beaconRock);
+
+      const mastMat = makePBR("#D47896", { roughness: 0.38, metalness: 0.52 });
+      const darkMetal = makePBR("#2F2B42", { roughness: 0.42, metalness: 0.72 });
+
+      const beaconMast = new THREE.Mesh(new THREE.CylinderGeometry(0.10, 0.18, 5.4, 12), mastMat);
+      beaconMast.position.set(4.4, 4.3, 4.2);
+      beaconMast.castShadow = true;
+      group.add(beaconMast);
+
+      // Tripod struts at base
+      for (let i = 0; i < 3; i++) {
+        const a = (i / 3) * Math.PI * 2;
+        const strut = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.055, 2.2, 8), darkMetal);
+        strut.position.set(4.4 + Math.cos(a) * 0.45, 2.0, 4.2 + Math.sin(a) * 0.45);
+        strut.rotation.set(Math.sin(a) * 0.35, 0, -Math.cos(a) * 0.35);
+        group.add(strut);
+      }
+
+      // Small solar panel wing on mast
+      const solar = new THREE.Mesh(new THREE.BoxGeometry(1.4, 0.06, 0.65), makePBR("#2A4B7C", { roughness: 0.2, metalness: 0.8 }));
+      solar.position.set(5.1, 4.4, 4.2);
+      solar.rotation.z = -0.35;
+      group.add(solar);
+
+      lakeBeaconBulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.36, 16, 16),
+        new THREE.MeshBasicMaterial({ color: "#FFF6DC" })
+      );
+      lakeBeaconBulb.position.set(4.4, 7.15, 4.2);
+      group.add(lakeBeaconBulb);
+
+      lakeBeaconGlow = new THREE.Mesh(
+        new THREE.SphereGeometry(1.0, 16, 16),
+        new THREE.MeshBasicMaterial({ color: "#FFF6DC", transparent: true, opacity: 0.38 })
+      );
+      lakeBeaconGlow.position.copy(lakeBeaconBulb.position);
+      group.add(lakeBeaconGlow);
+
+      // Detailed Regulation Oxygen Cylinders with brass valves
+      const tankMat = makePBR("#72B4DE", { roughness: 0.36, metalness: 0.55 });
+      const valveMat = makePBR("#D6B65C", { roughness: 0.28, metalness: 0.85 });
+      [[-3.8, 6.2, 0.4], [-3.1, 6.7, -0.8], [-4.5, 5.6, 1.1]].forEach(([tx, tz, rot]) => {
+        const tank = new THREE.Group();
+        const cyl = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.24, 1.15, 14), tankMat);
+        cyl.position.y = 0.58;
+        cyl.castShadow = true;
+        tank.add(cyl);
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.24, 12, 10), tankMat);
+        cap.position.y = 1.15;
+        tank.add(cap);
+        const valve = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.18, 8), valveMat);
+        valve.position.y = 1.42;
+        tank.add(valve);
+        tank.position.set(tx, 0.22, tz);
+        if (rot > 0.8) {
+          tank.rotation.z = Math.PI / 2;
+          tank.rotation.y = rot;
+        }
+        group.add(tank);
+      });
+
+      // Ruggedized Field Survey Terminal
+      const termGroup = new THREE.Group();
+      const stand = new THREE.Mesh(new THREE.CylinderGeometry(0.11, 0.22, 1.25, 10), darkMetal);
+      stand.position.y = 0.62;
+      termGroup.add(stand);
+      const screen = new THREE.Mesh(new THREE.BoxGeometry(1.0, 0.68, 0.16), darkMetal);
+      screen.position.set(0, 1.32, 0);
+      screen.rotation.x = -0.35;
+      screen.castShadow = true;
+      termGroup.add(screen);
+      const glowScreen = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.50), new THREE.MeshBasicMaterial({ color: "#4EE6B0" }));
+      glowScreen.position.set(0, 1.33, 0.09);
+      glowScreen.rotation.x = -0.35;
+      termGroup.add(glowScreen);
+      termGroup.position.set(-2.1, 0, 5.4);
+      group.add(termGroup);
+
+      // THE OTHER SPACESUIT — identical detailed EVA suit seated quietly facing the Forest
+      emptySuitObj = buildAstronautMesh(true);
+      const seatRock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.78, 1), shoreMat);
+      seatRock.scale.set(1.25, 0.65, 1.15);
+      seatRock.position.set(0.8, 0.35, 6.2);
+      seatRock.castShadow = true;
+      group.add(seatRock);
+
+      emptySuitObj.position.set(0.8, 0.44, 6.2);
+      emptySuitObj.userData.leftLeg.rotation.x = -1.25;
+      emptySuitObj.userData.rightLeg.rotation.x = -1.25;
+      emptySuitObj.userData.leftArm.rotation.x = -0.55;
+      emptySuitObj.userData.rightArm.rotation.x = -0.55;
+      group.add(emptySuitObj);
+
+      // THREE GIANT PARABOLIC RADIO DISHES ON THE FAR SHORE (from concept art — track player!)
+      const dishMetal = makePBR("#B59AD4", { roughness: 0.36, metalness: 0.58, bumpMap: metalBumpTex, bumpScale: 0.03, side: THREE.DoubleSide });
+      const dishTruss = makePBR("#4E436E", { roughness: 0.48, metalness: 0.68 });
+      [[-5.6, -10.8, 0.28], [0.2, -12.4, 0.0], [5.8, -10.6, -0.32]].forEach(([dx, dz, baseYaw], idx) => {
+        const dishBase = new THREE.Group();
+        dishBase.position.set(dx, 0.2, dz);
+        // Lattice tripod base
+        for (let k = 0; k < 4; k++) {
+          const a = (k / 4) * Math.PI * 2 + 0.4;
+          const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 3.6, 6), dishTruss);
+          leg.position.set(Math.cos(a) * 0.8, 1.6, Math.sin(a) * 0.8);
+          leg.rotation.set(Math.sin(a) * 0.32, 0, -Math.cos(a) * 0.32);
+          dishBase.add(leg);
+        }
+        const hub = new THREE.Mesh(new THREE.CylinderGeometry(0.45, 0.58, 1.1, 10), dishTruss);
+        hub.position.y = 3.2;
+        dishBase.add(hub);
+
+        const dishPivot = new THREE.Group();
+        dishPivot.position.y = 3.7;
+        dishPivot.rotation.y = baseYaw;
+
+        // Parabolic dish bowl (hemisphere cap)
+        const bowl = new THREE.Mesh(
+          new THREE.SphereGeometry(2.65, 22, 12, 0, Math.PI * 2, 0, Math.PI * 0.38),
+          dishMetal
+        );
+        bowl.rotation.x = Math.PI * 0.72;
+        bowl.position.z = -0.3;
+        bowl.castShadow = true;
+        dishPivot.add(bowl);
+
+        // Feed horn tripod inside dish
+        const horn = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.14, 2.2, 8), dishTruss);
+        horn.rotation.x = -Math.PI * 0.28;
+        horn.position.set(0, 0.85, 0.9);
+        dishPivot.add(horn);
+        const feedTip = new THREE.Mesh(new THREE.SphereGeometry(0.16, 10, 10), new THREE.MeshBasicMaterial({ color: "#F5C4E0" }));
+        feedTip.position.set(0, 1.5, 1.65);
+        dishPivot.add(feedTip);
+
+        dishBase.add(dishPivot);
+        group.add(dishBase);
+        reactiveDevices.radioDishes.push({ pivot: dishPivot, baseYaw, phase: idx * 1.1 });
+      });
+
+      placeOnSphere(group, LANDMARKS.lake.dir, 0, LANDMARKS.forest.dir);
+      group.updateMatrixWorld(true);
+      lakeBeaconWorldPos.copy(lakeBeaconBulb.getWorldPosition(new THREE.Vector3()));
+      emptySuitWorldPos.copy(emptySuitObj.getWorldPosition(new THREE.Vector3()));
+      terminalWorldPos.copy(termGroup.getWorldPosition(new THREE.Vector3()));
+    }
+    buildLakesideStation();
+
+    // =========================================================================
+    // SCATTERED CRYSTALS & TREES ACROSS THE PLANET (KEEPING MERIDIAN CLEAR)
+    // =========================================================================
+    function scatterPlanetDetails() {
+      const crystalColors = ["#7178E6", "#E27AB5", "#2CD4B8", "#9EC942", "#DC6E8C", "#4FA2DC"];
+      for (let i = 0; i < 48; i++) {
+        const lat = Math.sin(i * 12.9898) * 76;
+        const lon = ((i * 73.13) % 360) - 180;
+        if (Math.abs(lon) < 11) continue;
+        const dir = latLonToDir(lat, lon);
+        if (
+          dir.distanceTo(LANDMARKS.landing.dir) < 0.25 ||
+          dir.distanceTo(LANDMARKS.forest.dir) < 0.28 ||
+          dir.distanceTo(LANDMARKS.lake.dir) < 0.34 ||
+          dir.distanceTo(LANDMARKS.cave.dir) < 0.28 ||
+          dir.distanceTo(LANDMARKS.greenhouse.dir) < 0.25
+        ) continue;
+
+        const col = crystalColors[i % crystalColors.length];
+        const cluster = createCrystalCluster(col, 0.65 + (i % 4) * 0.28);
+        placeOnSphere(cluster, dir, 0);
+      }
+
+      const extraTrees = [
+        [52, 16, 10.6], [48, -18, 9.8], [38, 22, 11.6], [34, -24, 10.8],
+        [58, 34, 9.0],  [15, 28, 9.6],  [-18, 102, 8.8], [-44, 132, 9.4]
+      ];
+      extraTrees.forEach(([lat, lon, h]) => {
+        const t = buildDetailedTree(h, 0.9);
+        placeOnSphere(t, latLonToDir(lat, lon), 0);
+      });
+    }
+    scatterPlanetDetails();
+
+    // =========================================================================
+    // MYSTERIOUS PROXIMITY-REACTIVE DEVICES & FLOATING SKY STRUCTURES
+    // =========================================================================
+    function buildCrescentAntiGravArch(latDeg, lonDeg, towardDir) {
+      const group = new THREE.Group();
+      const boneMetal = makePBR("#C9BBE0", { roughness: 0.44, metalness: 0.45, bumpMap: rockBumpTex, bumpScale: 0.14 });
+      const cableMat = makePBR("#5A507A", { roughness: 0.35, metalness: 0.78 });
+
+      // Sculpted weathered rocky plinth
+      const base = new THREE.Mesh(new THREE.DodecahedronGeometry(2.0, 1), makePBR("#5A4B78", { roughness: 0.88, bumpMap: rockBumpTex, bumpScale: 0.18 }));
+      base.scale.set(1.3, 0.55, 1.1);
+      base.position.set(1.6, 0.4, 0);
+      base.castShadow = true;
+      group.add(base);
+
+      // Sweeping Crescent Arch (like the concept art!)
+      const crescent = new THREE.Mesh(new THREE.TorusGeometry(4.6, 0.56, 14, 36, Math.PI * 1.28), boneMetal);
+      crescent.position.set(0.4, 5.1, 0);
+      crescent.rotation.z = -Math.PI * 0.64;
+      crescent.castShadow = true;
+      group.add(crescent);
+
+      // Structural organic ribs along the crescent spine
+      for (let i = 0; i < 7; i++) {
+        const a = -Math.PI * 0.55 + (i / 6) * Math.PI * 1.1;
+        const rib = new THREE.Mesh(new THREE.TorusGeometry(0.64, 0.11, 8, 12), cableMat);
+        rib.position.set(0.4 + Math.cos(a) * 4.6, 5.1 + Math.sin(a) * 4.6, 0);
+        rib.rotation.z = a + Math.PI / 2;
+        group.add(rib);
+      }
+
+      // Tension cables strung across the crescent tips
+      [0, 1, 2].forEach((ci) => {
+        const pts = [
+          new THREE.Vector3(-2.6 + ci * 0.3, 8.6 - ci * 0.6, 0),
+          new THREE.Vector3(0.2, 6.2 - ci * 1.1, 0.25 * (ci - 1)),
+          new THREE.Vector3(3.4 - ci * 0.4, 3.2 - ci * 0.4, 0)
+        ];
+        const curve = new THREE.CatmullRomCurve3(pts);
+        const wire = new THREE.Mesh(new THREE.TubeGeometry(curve, 20, 0.032, 6, false), cableMat);
+        group.add(wire);
+      });
+
+      // 3 Iridescent Floating Anti-Gravity Orbs suspended inside the crescent!
+      const orbSpecs = [
+        { pos: [-1.4, 7.6, 0.1], r: 0.78, speed: 1.3 },
+        { pos: [0.35, 5.5, 0.25], r: 1.38, speed: 0.9 },
+        { pos: [2.25, 4.1, -0.15], r: 0.68, speed: 1.55 }
+      ];
+      const orbGroup = new THREE.Group();
+      orbSpecs.forEach((o, idx) => {
+        const mat = createIridescentOrbMaterial();
+        reactiveDevices.iridMaterials.push(mat);
+        const sphere = new THREE.Mesh(new THREE.SphereGeometry(o.r, 28, 24), mat);
+        sphere.position.set(o.pos[0], o.pos[1], o.pos[2]);
+        // Glowing inner pearl core
+        const core = new THREE.Mesh(
+          new THREE.SphereGeometry(o.r * 0.32, 12, 12),
+          new THREE.MeshBasicMaterial({ color: idx === 1 ? "#FFE6FA" : "#C8F5FF", transparent: true, opacity: 0.42 })
+        );
+        sphere.add(core);
+        orbGroup.add(sphere);
+        reactiveDevices.crescentOrbs.push({
+          mesh: sphere,
+          basePos: new THREE.Vector3(o.pos[0], o.pos[1], o.pos[2]),
+          speed: o.speed,
+          phase: idx * 2.1,
+          parentGroup: group,
+          mat
+        });
+      });
+      group.add(orbGroup);
+
+      // Hanging weathered enamel camp mug on chain + suspended glowing droplet underneath!
+      const mugPivot = new THREE.Group();
+      mugPivot.position.set(-2.35, 3.55, 0);
+      const chain = new THREE.Mesh(new THREE.CylinderGeometry(0.025, 0.025, 1.35, 6), cableMat);
+      chain.position.y = -0.68;
+      mugPivot.add(chain);
+      const mugBody = new THREE.Mesh(new THREE.CylinderGeometry(0.32, 0.30, 0.54, 16), makePBR("#D8CCE6", { roughness: 0.52, metalness: 0.35 }));
+      mugBody.position.y = -1.55;
+      mugBody.castShadow = true;
+      mugPivot.add(mugBody);
+      const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.16, 0.035, 8, 12, Math.PI), cableMat);
+      mugHandle.position.set(0.30, -1.55, 0);
+      mugHandle.rotation.z = -Math.PI / 2;
+      mugPivot.add(mugHandle);
+      const drop = new THREE.Mesh(new THREE.OctahedronGeometry(0.12, 1), new THREE.MeshBasicMaterial({ color: "#B8ECFF" }));
+      drop.scale.set(0.7, 1.35, 0.7);
+      drop.position.y = -2.18;
+      mugPivot.add(drop);
+      group.add(mugPivot);
+
+      placeOnSphere(group, latLonToDir(latDeg, lonDeg), 0, towardDir);
+      group.updateMatrixWorld(true);
+      reactiveDevices.crescentMugs.push({ pivot: mugPivot, drop, worldPos: group.getWorldPosition(new THREE.Vector3()) });
+    }
+
+    // Place the Concept-Art Crescent Anti-Gravity Arch on the scenic ridge overlooking the Lake & Forest!
+    buildCrescentAntiGravArch(12, 30, LANDMARKS.lake.dir);
+
+    // Anti-Gravity Gyroscope Monoliths (spin up & levitate pebbles when astronaut approaches!)
+    function buildAntiGravTower(latDeg, lonDeg, accentHex) {
+      const group = new THREE.Group();
+      const stoneMat = makePBR("#4A426B", { roughness: 0.86, bumpMap: rockBumpTex, bumpScale: 0.16 });
+      const ringMetal = makePBR(accentHex, { roughness: 0.28, metalness: 0.78 });
+
+      const plinth = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.65, 1.4, 8), stoneMat);
+      plinth.position.y = 0.7;
+      plinth.castShadow = true;
+      group.add(plinth);
+
+      const coreOrb = new THREE.Mesh(
+        new THREE.OctahedronGeometry(0.62, 1),
+        new THREE.MeshStandardMaterial({ color: accentHex, emissive: accentHex, emissiveIntensity: 0.75, roughness: 0.2, metalness: 0.4 })
+      );
+      coreOrb.position.y = 3.6;
+      group.add(coreOrb);
+
+      const ringOuter = new THREE.Mesh(new THREE.TorusGeometry(1.85, 0.11, 10, 32), ringMetal);
+      ringOuter.position.y = 3.6;
+      group.add(ringOuter);
+
+      const ringInner = new THREE.Mesh(new THREE.TorusGeometry(1.25, 0.09, 10, 28), makePBR("#E6C878", { roughness: 0.25, metalness: 0.85 }));
+      ringInner.position.y = 3.6;
+      group.add(ringInner);
+
+      // Levitating stone pebbles orbiting the tower
+      const pebbles = [];
+      for (let i = 0; i < 6; i++) {
+        const p = new THREE.Mesh(new THREE.DodecahedronGeometry(0.18 + (i % 3) * 0.06, 0), stoneMat);
+        group.add(p);
+        pebbles.push({ mesh: p, angle: (i / 6) * Math.PI * 2, radius: 2.1 + (i % 2) * 0.55, baseY: 1.8 + (i % 3) * 0.9 });
+      }
+
+      placeOnSphere(group, latLonToDir(latDeg, lonDeg), 0);
+      group.updateMatrixWorld(true);
+      reactiveDevices.antiGravTowers.push({
+        worldPos: group.getWorldPosition(new THREE.Vector3()),
+        ringOuter,
+        ringInner,
+        coreOrb,
+        pebbles,
+        energy: 0
+      });
+    }
+
+    buildAntiGravTower(52, -46, "#6BE8D4");
+    buildAntiGravTower(-20, -148, "#E882BC");
+    buildAntiGravTower(38, 68, "#B4E058");
+
+    // Acoustic Wind-Chime Resonance Pylons (sway & chime softly when player walks past!)
+    function buildWindChimePylon(latDeg, lonDeg, noteFreq) {
+      const group = new THREE.Group();
+      const rodMat = makePBR("#6E6591", { roughness: 0.38, metalness: 0.75 });
+      const gemMat = new THREE.MeshStandardMaterial({ color: "#F7DC94", emissive: "#C99A38", emissiveIntensity: 0.45, roughness: 0.2, metalness: 0.6 });
+
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(1.2, 0.08, 8, 20, Math.PI), rodMat);
+      arch.position.y = 3.2;
+      group.add(arch);
+      [-1.2, 1.2].forEach((x) => {
+        const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.10, 3.2, 8), rodMat);
+        pole.position.set(x, 1.6, 0);
+        pole.castShadow = true;
+        group.add(pole);
+      });
+
+      const pendulum = new THREE.Group();
+      pendulum.position.set(0, 4.35, 0);
+      const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.018, 0.018, 1.8, 6), rodMat);
+      cord.position.y = -0.9;
+      pendulum.add(cord);
+      const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), gemMat);
+      crystal.scale.set(0.75, 1.4, 0.75);
+      crystal.position.y = -1.95;
+      pendulum.add(crystal);
+      group.add(pendulum);
+
+      placeOnSphere(group, latLonToDir(latDeg, lonDeg), 0);
+      group.updateMatrixWorld(true);
+      reactiveDevices.windChimes.push({
+        worldPos: group.getWorldPosition(new THREE.Vector3()),
+        pendulum,
+        noteFreq,
+        cooldown: 0,
+        swayVel: 0
+      });
+    }
+
+    buildWindChimePylon(62, -14, 523.25);
+    buildWindChimePylon(14, -46, 587.33);
+    buildWindChimePylon(-12, 54, 659.25);
+    buildWindChimePylon(-48, -22, 783.99);
+
+    // Alien Wildflowers & Coral Shrubs scattered densely across ridges
+    function scatterWildflowers() {
+      const petalColors = ["#F4A8CA", "#A8E874", "#7CE6DC", "#E4D47A", "#B2A8F2"];
+      for (let i = 0; i < 65; i++) {
+        const lat = Math.sin(i * 19.37) * 78;
+        const lon = ((i * 57.7) % 360) - 180;
+        if (Math.abs(lon) < 7) continue;
+        const dir = latLonToDir(lat, lon);
+        if (dir.distanceTo(LANDMARKS.lake.dir) < 0.32 || dir.distanceTo(LANDMARKS.landing.dir) < 0.22) continue;
+
+        const bush = new THREE.Group();
+        const col = petalColors[i % petalColors.length];
+        const stemMat = makePBR("#3B6E5C", { roughness: 0.85 });
+        const bloomMat = makePBR(col, { roughness: 0.5, emissive: col, emissiveIntensity: 0.16 });
+        for (let f = 0; f < 4; f++) {
+          const h = 0.45 + (f % 3) * 0.25;
+          const ox = (Math.random() - 0.5) * 0.7;
+          const oz = (Math.random() - 0.5) * 0.7;
+          const st = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.03, h, 5), stemMat);
+          st.position.set(ox, h * 0.5, oz);
+          bush.add(st);
+          const bl = new THREE.Mesh(new THREE.DodecahedronGeometry(0.14 + (f % 2) * 0.05, 0), bloomMat);
+          bl.position.set(ox, h + 0.08, oz);
+          bush.add(bl);
+        }
+        placeOnSphere(bush, dir, 0);
+      }
+    }
+    scatterWildflowers();
+
+    // FLOATING SKY SATELLITES & ANTI-GRAVITY FLOATING SKY ISLANDS (Concept Art Sky!)
+    function buildSkyWonders() {
+      const satBodyMat = makePBR("#D8D4F0", { roughness: 0.35, metalness: 0.75 });
+      const solarMat = makePBR("#4B74B8", { roughness: 0.22, metalness: 0.82, emissive: "#1E3A6E", emissiveIntensity: 0.3 });
+
+      // 4 Orbiting Deep-Space Relay Satellites with solar wings
+      for (let i = 0; i < 4; i++) {
+        const sat = new THREE.Group();
+        const body = new THREE.Mesh(new THREE.BoxGeometry(0.9, 0.65, 0.9), satBodyMat);
+        sat.add(body);
+        const dish = new THREE.Mesh(new THREE.ConeGeometry(0.45, 0.35, 10), makePBR("#E89BC4", { metalness: 0.6, roughness: 0.3 }));
+        dish.position.y = -0.45;
+        sat.add(dish);
+        [-1.8, 1.8].forEach((wx) => {
+          const wing = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.06, 0.85), solarMat);
+          wing.position.x = wx;
+          sat.add(wing);
+        });
+        const blink = new THREE.Mesh(new THREE.SphereGeometry(0.14, 8, 8), new THREE.MeshBasicMaterial({ color: "#7CF5D4" }));
+        blink.position.y = 0.45;
+        sat.add(blink);
+
+        scene.add(sat);
+        reactiveDevices.skySatellites.push({
+          mesh: sat,
+          altitude: PLANET_RADIUS + 18 + i * 5.5,
+          inclination: (i * 0.62) + 0.35,
+          speed: 0.055 + i * 0.015,
+          phase: i * 1.6
+        });
+      }
+
+      // 3 Floating Anti-Gravity Sky Islands / Ruin Arches hovering gently above the planet
+      const rockMat = makePBR("#6E5D94", { roughness: 0.82, bumpMap: rockBumpTex, bumpScale: 0.16 });
+      const ringMat = makePBR("#E6A0C8", { roughness: 0.32, metalness: 0.65 });
+      [
+        { lat: 46, lon: 145, alt: 11.5 },
+        { lat: -18, lon: -62, alt: 10.5 },
+        { lat: 64, lon: 55, alt: 12.0 }
+      ].forEach((cfg, idx) => {
+        const island = new THREE.Group();
+        const spire = new THREE.Mesh(new THREE.ConeGeometry(2.2, 4.4, 7), rockMat);
+        spire.rotation.x = Math.PI;
+        island.add(spire);
+        const topCap = new THREE.Mesh(new THREE.CylinderGeometry(2.2, 1.8, 0.7, 7), makePBR("#4BC474", { roughness: 0.7 }));
+        topCap.position.y = 2.3;
+        island.add(topCap);
+        const halo = new THREE.Mesh(new THREE.TorusGeometry(3.2, 0.12, 8, 28), ringMat);
+        halo.rotation.x = Math.PI / 2;
+        halo.position.y = 1.2;
+        island.add(halo);
+        const crystal = new THREE.Mesh(new THREE.OctahedronGeometry(0.75, 0), new THREE.MeshStandardMaterial({ color: "#5CE8D2", emissive: "#26A896", emissiveIntensity: 0.6, roughness: 0.2 }));
+        crystal.position.y = 3.5;
+        island.add(crystal);
+
+        const dir = latLonToDir(cfg.lat, cfg.lon);
+        const { matrix } = makeSurfaceMatrix(dir);
+        island.quaternion.setFromRotationMatrix(matrix);
+        scene.add(island);
+        reactiveDevices.skyIslands.push({
+          mesh: island,
+          halo,
+          crystal,
+          dir,
+          baseAlt: PLANET_RADIUS + cfg.alt,
+          phase: idx * 2.2
+        });
+      });
+    }
+    buildSkyWonders();
+
+    // =========================================================================
+    // ENDING LIGHT BEAM (ARCS OVER THE HORIZON)
+    // =========================================================================
+    let endingBeamMesh = null;
+    {
+      const beamCurvePts = [];
+      const startDir = LANDMARKS.lake.dir.clone();
+      const midDir = LANDMARKS.forest.dir.clone();
+      const tangent = midDir.clone().sub(startDir.clone().multiplyScalar(midDir.dot(startDir))).normalize();
+      for (let i = 0; i <= 96; i++) {
+        const ang = (i / 96) * Math.PI * 1.45;
+        const d = startDir.clone().multiplyScalar(Math.cos(ang)).addScaledVector(tangent, Math.sin(ang)).normalize();
+        const altitude = 2.4 + Math.sin((i / 96) * Math.PI) * 3.8;
+        beamCurvePts.push(d.multiplyScalar(PLANET_RADIUS + altitude));
+      }
+      const beamCurve = new THREE.CatmullRomCurve3(beamCurvePts);
+      const beamGeo = new THREE.TubeGeometry(beamCurve, 120, 0.18, 8, false);
+      beamGeo.setDrawRange(0, 0);
+      const beamMat = new THREE.MeshBasicMaterial({ color: "#FAE08C", transparent: true, opacity: 0.95 });
+      endingBeamMesh = new THREE.Mesh(beamGeo, beamMat);
+      scene.add(endingBeamMesh);
+    }
+
+    // =========================================================================
+    // PLAYER ASTRONAUT & PARALLEL-TRANSPORT SPHERICAL LOCOMOTION
+    // =========================================================================
+    const playerObj = buildAstronautMesh(false);
+    scene.add(playerObj);
+
+    const flashlight = new THREE.SpotLight("#FFF5DC", 0, 28, Math.PI * 0.22, 0.45, 1.2);
+    flashlight.position.set(0, 1.38, 0.28);
+    const flashlightTarget = new THREE.Object3D();
+    flashlightTarget.position.set(0, 1.1, 12);
+    playerObj.add(flashlight);
+    playerObj.add(flashlightTarget);
+    flashlight.target = flashlightTarget;
+
+    const beamConeGeo = new THREE.ConeGeometry(2.8, 11, 16, 1, true);
+    beamConeGeo.translate(0, -5.5, 0);
+    beamConeGeo.rotateX(-Math.PI / 2);
+    const beamConeMat = new THREE.MeshBasicMaterial({
+      color: "#FFF8DC",
+      transparent: true,
+      opacity: 0.11,
+      depthWrite: false,
+      side: THREE.DoubleSide
+    });
+    const beamCone = new THREE.Mesh(beamConeGeo, beamConeMat);
+    beamCone.position.set(0, 1.38, 0.36);
+    beamCone.visible = false;
+    playerObj.add(beamCone);
+
+    const playerDir = latLonToDir(84.5, 0);
+    const playerUp = playerDir.clone();
+    const playerForward = new THREE.Vector3(0, 0, 1);
+    const camForward = playerForward.clone();
+    let camPitch = 0.30;
+    const camCurrentPos = new THREE.Vector3(0, PLANET_RADIUS + 85, 65);
+    const camCurrentLook = new THREE.Vector3(0, 0, 0);
+    const camCurrentUp = new THREE.Vector3(0, 1, 0);
+
+    function syncPlayerTransform(walkCycle = 0, isMoving = false) {
+      playerUp.copy(playerDir).normalize();
+      playerForward.addScaledVector(playerUp, -playerForward.dot(playerUp)).normalize();
+      const right = new THREE.Vector3().crossVectors(playerUp, playerForward).normalize();
+      const trueFwd = new THREE.Vector3().crossVectors(right, playerUp).normalize();
+
+      const basis = new THREE.Matrix4().makeBasis(right, playerUp, trueFwd);
+      playerObj.quaternion.setFromRotationMatrix(basis);
+      playerObj.position.copy(getSurfacePos(playerDir, 0));
+
+      const amp = isMoving ? 0.55 : 0;
+      playerObj.userData.leftLeg.rotation.x = Math.sin(walkCycle) * amp;
+      playerObj.userData.rightLeg.rotation.x = -Math.sin(walkCycle) * amp;
+      playerObj.userData.leftArm.rotation.x = -Math.sin(walkCycle) * amp * 0.7;
+      playerObj.userData.rightArm.rotation.x = Math.sin(walkCycle) * amp * 0.7;
+    }
+    syncPlayerTransform(0, false);
+
+    // =========================================================================
+    // INPUT HANDLING
+    // =========================================================================
+    const keys = {};
+    let isDragging = false;
+    let lastMouseX = 0;
+    let lastMouseY = 0;
+
+    window.addEventListener("keydown", (e) => {
+      keys[e.code] = true;
+      if (e.code === "KeyE" && !e.repeat) triggerPrimaryAction();
+      if (e.code === "Escape") {
+        closeAllModals();
+        if (state.phase === "sitting") standUpFromChair();
+      }
+    });
+    window.addEventListener("keyup", (e) => { keys[e.code] = false; });
+
+    container.addEventListener("pointerdown", (e) => {
+      if (state.phase === "intro" || state.activeModal) return;
+      isDragging = true;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+      audio.init();
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (!isDragging) return;
+      const dx = e.clientX - lastMouseX;
+      const dy = e.clientY - lastMouseY;
+      lastMouseX = e.clientX;
+      lastMouseY = e.clientY;
+
+      const yawQ = new THREE.Quaternion().setFromAxisAngle(playerUp, -dx * 0.0055);
+      camForward.applyQuaternion(yawQ);
+      camForward.addScaledVector(playerUp, -camForward.dot(playerUp)).normalize();
+      camPitch = THREE.MathUtils.clamp(camPitch + dy * 0.004, 0.06, 0.88);
+    });
+    window.addEventListener("pointerup", () => { isDragging = false; });
+
+    document.querySelectorAll(".touch-key").forEach((btn) => {
+      const code = btn.dataset.key;
+      btn.addEventListener("pointerdown", (e) => {
+        e.preventDefault();
+        keys[code] = true;
+        audio.init();
+      });
+      btn.addEventListener("pointerup", () => { keys[code] = false; });
+      btn.addEventListener("pointerleave", () => { keys[code] = false; });
+    });
+
+    // =========================================================================
+    // UI HELPERS: TOAST, FIELD LOG, PROMPTS
+    // =========================================================================
+    let toastTimer = null;
+    function showToast(msg, duration = 4500) {
+      const el = document.getElementById("story-toast");
+      el.textContent = msg;
+      el.classList.add("show");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.remove("show"), duration);
+    }
+
+    function updateJournalUI() {
+      const foundCount =
+        (state.visitedChair ? 1 : 0) +
+        (state.visitedCave ? 1 : 0) +
+        (state.foundMintLeaf ? 1 : 0) +
+        (state.visitedLakeSuit ? 1 : 0);
+      document.getElementById("journal-count").textContent = `${foundCount}/4`;
+
+      const entries = [
+        {
+          unlocked: true,
+          title: "Incoming Signal · Day 417 Silent",
+          body: "\"If you receive this transmission, come to these coordinates. And when you arrive, could you check for me—has the first leaf unfurled yet?\""
+        },
+        {
+          unlocked: state.visitedChair,
+          title: "Forest Clearing · Folding Chair",
+          body: state.visitedChair
+            ? "As the breeze parted the translucent leaves, a steady warm-white pinpoint blinked across the distant lake. This was the view Lin watched every day."
+            : "Unexplored — follow the weathered cable disappearing behind the trees."
+        },
+        {
+          unlocked: state.visitedCave,
+          title: "Coral Cavern · Coffee Pot & Murals",
+          body: state.visitedCave
+            ? `Your flashlight excited glowing mineral drawings (${state.muralsSeen.filter(Boolean).length}/3): a seed, a cup watering it, and a figure crouching in wait. Deeper inside, only rock and dripping water.`
+            : "Unexplored — look for the branching coral arch rising over the horizon."
+        },
+        {
+          unlocked: state.foundMintLeaf,
+          title: "Hillside Greenhouse · One Leaf",
+          body: state.foundMintLeaf
+            ? "The first leaf has unfurled."
+            : "Unexplored — a salvaged porthole box resting on a slope on the far hemisphere."
+        },
+        {
+          unlocked: state.visitedLakeSuit,
+          title: "Lakeside Station · The Other Suit",
+          body: state.visitedLakeSuit
+            ? (state.sentLeafMsg
+              ? "Sent \"The first leaf has unfurled.\" Lin replied: \"I'm glad. I waited a long time for that mint.\""
+              : "The helmet is empty, holding a receiver aimed toward the forest. Tune to 114.20 MHz to reply.")
+            : "Unexplored — beyond the forest wall lies a still, misty-pink lake."
+        }
+      ];
+
+      const list = document.getElementById("journal-list");
+      list.innerHTML = entries
+        .map(
+          (e) => `
+          <div class="journal-entry ${e.unlocked ? "" : "locked"}">
+            <div class="journal-entry-title"><span>${e.title}</span><span>${e.unlocked ? "●" : "○"}</span></div>
+            <div>${e.body}</div>
+          </div>`
+        )
+        .join("");
+    }
+    updateJournalUI();
+
+    const journalPanel = document.getElementById("journal-panel");
+    document.getElementById("btn-journal").addEventListener("click", () => {
+      journalPanel.classList.toggle("open");
+    });
+    document.getElementById("btn-close-journal").addEventListener("click", () => {
+      journalPanel.classList.remove("open");
+    });
+
+    const btnMute = document.getElementById("btn-mute");
+    btnMute.addEventListener("click", () => {
+      audio.init();
+      audio.setMuted(!audio.muted);
+      btnMute.textContent = audio.muted ? "Audio: OFF" : "Audio: ON";
+    });
+
+    const btnFlashHud = document.getElementById("btn-flashlight-hud");
+    btnFlashHud.addEventListener("click", () => toggleFlashlight());
+
+    function toggleFlashlight() {
+      state.flashlightOn = !state.flashlightOn;
+      flashlight.intensity = state.flashlightOn ? 3.8 : 0;
+      beamCone.visible = state.flashlightOn;
+      btnFlashHud.style.display = "inline-flex";
+      btnFlashHud.textContent = state.flashlightOn ? "Flashlight: ON" : "Flashlight: OFF";
+      audio.playTone(state.flashlightOn ? 620 : 420, 0.08, "triangle", 0.1);
+      if (state.flashlightOn && state.inCave) {
+        showToast("Flashlight on. Drag to sweep the beam across the cavern walls.", 4200);
+      }
+    }
+
+    // =========================================================================
+    // OPENING TRANSMISSION TYPEWRITER (ENGLISH)
+    // =========================================================================
+    const TELEGRAM_LINES = [
+      { text: "PRIVATE TRANSMISSION // MESSAGE RECEIVED", cls: "telegram-line-meta" },
+      { text: "FROM LIN · DAY 417 SILENT\n", cls: "telegram-line-meta" },
+      { text: "TARGET BODY   GX-884", cls: "telegram-line-meta" },
+      { text: "LANDING ZONE  SEC-09 // 3.14159° N, 2.71828° E // Z: -1.61803", cls: "telegram-line-meta" },
+      { text: "BEACON READ   [X: 114.20 | Y: -49.08 | Z: 0.00] @ T-Minus 00:00:00\n", cls: "telegram-line-meta" },
+      { text: "If you receive this transmission, come to these coordinates.", cls: "telegram-line-body" },
+      { text: "And when you arrive, could you check for me—", cls: "telegram-line-body" },
+      { text: "has the first leaf unfurled yet?\n", cls: "telegram-line-body" },
+      { text: "— Lin", cls: "telegram-line-body" }
+    ];
+
+    let introLineIdx = 0;
+    let introCharIdx = 0;
+    let introFast = false;
+    let introDone = false;
+
+    const telegramEl = document.getElementById("telegram-text");
+    const introActions = document.getElementById("intro-actions");
+
+    function renderTelegramProgress() {
+      let html = "";
+      for (let i = 0; i <= introLineIdx && i < TELEGRAM_LINES.length; i++) {
+        const line = TELEGRAM_LINES[i];
+        const txt = i < introLineIdx ? line.text : line.text.slice(0, introCharIdx);
+        html += `<span class="${line.cls}">${txt}</span>`;
+        if (i < introLineIdx) html += "\n";
+      }
+      if (!introDone) html += `<span class="cursor-blink"></span>`;
+      telegramEl.innerHTML = html;
+    }
+
+    function stepTelegram() {
+      if (introDone) return;
+      const line = TELEGRAM_LINES[introLineIdx];
+      introCharIdx += introFast ? 8 : 1;
+      if (introCharIdx >= line.text.length) {
+        introLineIdx++;
+        introCharIdx = 0;
+        if (introLineIdx >= TELEGRAM_LINES.length) {
+          introDone = true;
+          renderTelegramProgress();
+          introActions.classList.add("ready");
+          return;
+        }
+      }
+      renderTelegramProgress();
+      const delay = introFast ? 12 : (introCharIdx === 0 ? 280 : 24);
+      setTimeout(stepTelegram, delay);
+    }
+
+    document.getElementById("intro-overlay").addEventListener("click", (e) => {
+      if (e.target.id === "btn-accept-coords") return;
+      audio.init();
+      introFast = true;
+    });
+
+    document.getElementById("btn-accept-coords").addEventListener("click", () => {
+      audio.init();
+      audio.playRadioBeep();
+      document.getElementById("intro-overlay").classList.add("hidden");
+      state.phase = "landing_zoom";
+      state.zoomTimer = 0;
+    });
+
+    window.addEventListener("load", () => {
+      stepTelegram();
+    });
+
+    // =========================================================================
+    // INTERACTION 1: FOREST FOLDING CHAIR
+    // =========================================================================
+    function sitOnChair() {
+      state.phase = "sitting";
+      state.sitTimer = 0;
+      state.leavesPartAmount = 0;
+      audio.playTone(392, 0.2, "sine", 0.08);
+      showToast("You settle into the faded folding chair, facing an unbroken wall of leaves...", 3600);
+    }
+
+    function standUpFromChair() {
+      if (state.phase !== "sitting") return;
+      state.phase = "explore";
+      audio.playTone(330, 0.14, "sine", 0.07);
+    }
+
+    // =========================================================================
+    // INTERACTION 3: GREENHOUSE FOG-WIPING MINI-INTERACTION
+    // =========================================================================
+    const ghModal = document.getElementById("greenhouse-modal");
+    const ghBgCanvas = document.getElementById("gh-bg-canvas");
+    const ghFogCanvas = document.getElementById("gh-fog-canvas");
+    const ghBgCtx = ghBgCanvas.getContext("2d");
+    const ghFogCtx = ghFogCanvas.getContext("2d");
+    const ghCaption = document.getElementById("greenhouse-caption");
+
+    let ghWiping = false;
+    let ghClearedCells = new Set();
+    let ghDropletY = -20;
+    let ghDropletActive = false;
+    let ghAnimId = null;
+
+    function drawGreenhouseInterior() {
+      const ctx = ghBgCtx;
+      const w = ghBgCanvas.width;
+      const h = ghBgCanvas.height;
+
+      const grad = ctx.createLinearGradient(0, 0, 0, h);
+      grad.addColorStop(0, "#24474f");
+      grad.addColorStop(0.55, "#365e4c");
+      grad.addColorStop(1, "#3b2e24");
+      ctx.fillStyle = grad;
+      ctx.fillRect(0, 0, w, h);
+
+      // Soil mound
+      ctx.fillStyle = "#4d3c2f";
+      ctx.beginPath();
+      ctx.ellipse(w * 0.5, h * 0.94, w * 0.58, h * 0.24, 0, Math.PI, Math.PI * 2);
+      ctx.fill();
+
+      // Withered Earth plants
+      ctx.strokeStyle = "#8a7154";
+      ctx.lineWidth = 4;
+      ctx.lineCap = "round";
+      [
+        [105, 290, 82, 185, 62, 198],
+        [145, 285, 132, 205, 112, 224],
+        [375, 290, 392, 198, 412, 212]
+      ].forEach(([x1, y1, x2, y2, x3, y3]) => {
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.quadraticCurveTo(x2, y2, x3, y3);
+        ctx.stroke();
+      });
+
+      // Handwritten "Mint" stake label
+      ctx.save();
+      ctx.translate(338, 248);
+      ctx.rotate(0.14);
+      ctx.fillStyle = "#ece2cd";
+      ctx.strokeStyle = "#5c4d3e";
+      ctx.lineWidth = 2;
+      ctx.fillRect(-30, -24, 60, 48);
+      ctx.strokeRect(-30, -24, 60, 48);
+      ctx.fillStyle = "#2d2638";
+      ctx.font = "italic bold 18px Georgia, serif";
+      ctx.textAlign = "center";
+      ctx.fillText("Mint", 0, 6);
+      ctx.restore();
+
+      // Vibrant emerald-green newly unfurled mint leaf
+      ctx.save();
+      ctx.strokeStyle = "#28b84f";
+      ctx.lineWidth = 5;
+      ctx.beginPath();
+      ctx.moveTo(232, 286);
+      ctx.quadraticCurveTo(226, 226, 236, 178);
+      ctx.stroke();
+
+      ctx.fillStyle = "#39db63";
+      ctx.strokeStyle = "#166b2d";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.moveTo(236, 182);
+      ctx.bezierCurveTo(205, 132, 265, 108, 294, 146);
+      ctx.bezierCurveTo(286, 182, 256, 194, 236, 182);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.strokeStyle = "#a8f7b0";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(238, 178);
+      ctx.quadraticCurveTo(262, 158, 282, 148);
+      ctx.stroke();
+
+      ctx.fillStyle = "#54e374";
+      ctx.beginPath();
+      ctx.moveTo(232, 198);
+      ctx.bezierCurveTo(200, 176, 182, 196, 198, 212);
+      ctx.bezierCurveTo(212, 218, 224, 210, 232, 198);
+      ctx.fill();
+      ctx.restore();
+
+      if (ghDropletActive) {
+        ghDropletY += 0.95;
+        if (ghDropletY < h + 20) {
+          ctx.strokeStyle = "rgba(255,255,255,0.45)";
+          ctx.lineWidth = 3;
+          ctx.beginPath();
+          ctx.moveTo(272, 118);
+          ctx.lineTo(272, Math.max(118, ghDropletY - 6));
+          ctx.stroke();
+          ctx.fillStyle = "rgba(255, 255, 255, 0.9)";
+          ctx.beginPath();
+          ctx.ellipse(272, ghDropletY, 5.5, 7.5, 0, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+
+    function initFogLayer() {
+      const ctx = ghFogCtx;
+      const w = ghFogCanvas.width;
+      const h = ghFogCanvas.height;
+      ctx.globalCompositeOperation = "source-over";
+      ctx.clearRect(0, 0, w, h);
+      if (state.foundMintLeaf) {
+        ghCaption.textContent = "Log entry: \"The first leaf has unfurled.\"";
+        ghCaption.classList.add("discovered");
+        return;
+      }
+      const g = ctx.createRadialGradient(w / 2, h / 2, 40, w / 2, h / 2, w * 0.65);
+      g.addColorStop(0, "rgba(186, 214, 210, 0.96)");
+      g.addColorStop(1, "rgba(138, 174, 176, 0.98)");
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, w, h);
+
+      for (let i = 0; i < 65; i++) {
+        ctx.fillStyle = "rgba(235, 248, 245, 0.16)";
+        ctx.beginPath();
+        ctx.arc(Math.random() * w, Math.random() * h, 14 + Math.random() * 28, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+
+    function openGreenhouseModal() {
+      state.activeModal = "greenhouse";
+      ghModal.classList.add("open");
+      ghClearedCells.clear();
+      ghDropletActive = false;
+      ghDropletY = 118;
+      initFogLayer();
+
+      if (ghAnimId) cancelAnimationFrame(ghAnimId);
+      const tick = () => {
+        if (state.activeModal !== "greenhouse") return;
+        drawGreenhouseInterior();
+        ghAnimId = requestAnimationFrame(tick);
+      };
+      tick();
+    }
+
+    function wipeFogAt(clientX, clientY) {
+      const rect = ghFogCanvas.getBoundingClientRect();
+      const x = ((clientX - rect.left) / rect.width) * ghFogCanvas.width;
+      const y = ((clientY - rect.top) / rect.height) * ghFogCanvas.height;
+
+      const ctx = ghFogCtx;
+      ctx.globalCompositeOperation = "destination-out";
+      const rad = ctx.createRadialGradient(x, y, 8, x, y, 36);
+      rad.addColorStop(0, "rgba(0,0,0,0.95)");
+      rad.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = rad;
+      ctx.beginPath();
+      ctx.arc(x, y, 36, 0, Math.PI * 2);
+      ctx.fill();
+
+      if (x > 160 && x < 330 && y > 100 && y < 250) {
+        const gx = Math.floor(x / 24);
+        const gy = Math.floor(y / 24);
+        ghClearedCells.add(`${gx},${gy}`);
+      }
+
+      if (!state.foundMintLeaf && ghClearedCells.size >= 10) {
+        state.foundMintLeaf = true;
+        greenhouseGlassMat.opacity = 0.24;
+        ghCaption.textContent = "A newly unfurled mint leaf appears behind the glass...";
+        ghCaption.classList.add("discovered");
+        updateJournalUI();
+
+        setTimeout(() => {
+          ghDropletActive = true;
+          audio.playDrip(0.18);
+          setTimeout(() => {
+            ghCaption.textContent = "Log entry: \"The first leaf has unfurled.\"";
+            showToast("Log entry: \"The first leaf has unfurled.\"", 5000);
+          }, 900);
+        }, 700);
+      }
+    }
+
+    ghFogCanvas.addEventListener("pointerdown", (e) => {
+      ghWiping = true;
+      wipeFogAt(e.clientX, e.clientY);
+    });
+    window.addEventListener("pointermove", (e) => {
+      if (ghWiping && state.activeModal === "greenhouse") wipeFogAt(e.clientX, e.clientY);
+    });
+    window.addEventListener("pointerup", () => { ghWiping = false; });
+    document.getElementById("btn-close-greenhouse").addEventListener("click", closeAllModals);
+
+    // =========================================================================
+    // INTERACTION 4: LAKESIDE LOG TERMINAL & EMPTY SUIT VISOR RADIO
+    // =========================================================================
+    const terminalModal = document.getElementById("terminal-modal");
+    const radioModal = document.getElementById("radio-modal");
+    const freqSlider = document.getElementById("freq-slider");
+    const freqDisplay = document.getElementById("freq-display");
+    const freqStatus = document.getElementById("freq-status");
+    const replyOptionsEl = document.getElementById("reply-options");
+
+    function openTerminalModal() {
+      state.activeModal = "terminal";
+      terminalModal.classList.add("open");
+      audio.playTone(540, 0.1, "sine", 0.08);
+    }
+
+    function renderRadioOptions() {
+      const tuned = state.radioTuned;
+      let html = "";
+      html += `
+        <button class="reply-btn" id="btn-send-arrived" ${!tuned ? "disabled" : ""}>
+          <span>Send: "Lin, I'm here."</span>
+          <span style="font-size:12px;opacity:0.75;">${state.sentArrivalMsg ? "Sent" : (tuned ? "Transmit" : "Tune first")}</span>
+        </button>
+      `;
+      if (state.foundMintLeaf) {
+        html += `
+          <button class="reply-btn primary" id="btn-send-leaf" ${!tuned ? "disabled" : ""}>
+            <span>Send: "The first leaf has unfurled."</span>
+            <span style="font-size:12px;">${state.sentLeafMsg ? "Send again" : (tuned ? "Reply to Lin" : "Tune first")}</span>
+          </button>
+        `;
+      } else {
+        html += `
+          <div style="font-size:12.5px;color:rgba(235,228,246,0.62);padding:8px 4px 0;">
+            Hint: Lin asked about the first leaf. Check the hillside greenhouse and return here to unlock a new reply.
+          </div>
+        `;
+      }
+      replyOptionsEl.innerHTML = html;
+
+      const btnArrived = document.getElementById("btn-send-arrived");
+      if (btnArrived) {
+        btnArrived.addEventListener("click", () => {
+          state.sentArrivalMsg = true;
+          audio.playRadioBeep();
+          renderRadioOptions();
+          showToast("Signal sent: \"Lin, I'm here.\" — Still no answer to his question about the leaf.", 4800);
+        });
+      }
+      const btnLeaf = document.getElementById("btn-send-leaf");
+      if (btnLeaf) {
+        btnLeaf.addEventListener("click", () => {
+          closeAllModals();
+          triggerEndingSequence();
+        });
+      }
+    }
+
+    freqSlider.addEventListener("input", () => {
+      const mhz = (Number(freqSlider.value) / 10).toFixed(2);
+      freqDisplay.textContent = `${mhz} MHz`;
+      const diff = Math.abs(Number(freqSlider.value) - 1142);
+      if (diff <= 3) {
+        if (!state.radioTuned) audio.playRadioBeep();
+        state.radioTuned = true;
+        freqSlider.value = "1142";
+        freqDisplay.textContent = "114.20 MHz";
+        freqStatus.textContent = "LOCKED · SEC-09";
+        freqStatus.style.color = "#4CE6A0";
+      } else {
+        state.radioTuned = false;
+        freqStatus.textContent = "TARGET: 114.20 MHz";
+        freqStatus.style.color = "#96a4e8";
+      }
+      renderRadioOptions();
+    });
+
+    function openRadioModal() {
+      state.activeModal = "radio";
+      state.visitedLakeSuit = true;
+      updateJournalUI();
+      radioModal.classList.add("open");
+      audio.playBeaconPing(0.14);
+      renderRadioOptions();
+    }
+
+    document.getElementById("btn-close-terminal").addEventListener("click", closeAllModals);
+    document.getElementById("btn-close-radio").addEventListener("click", closeAllModals);
+
+    function closeAllModals() {
+      state.activeModal = null;
+      ghModal.classList.remove("open");
+      terminalModal.classList.remove("open");
+      radioModal.classList.remove("open");
+      if (ghAnimId) cancelAnimationFrame(ghAnimId);
+    }
+
+    // =========================================================================
+    // ENDING SEQUENCE
+    // =========================================================================
+    const endingOverlay = document.getElementById("ending-overlay");
+    const btnContinue = document.getElementById("btn-continue-explore");
+
+    function triggerEndingSequence() {
+      state.sentLeafMsg = true;
+      state.phase = "ending";
+      state.endingTimer = 0;
+      updateJournalUI();
+      audio.playTransmissionBeam();
+      endingOverlay.classList.remove("show");
+      btnContinue.classList.remove("ready");
+      document.getElementById("hud").classList.remove("visible");
+    }
+
+    btnContinue.addEventListener("click", () => {
+      endingOverlay.classList.remove("show");
+      btnContinue.classList.remove("ready");
+      state.phase = "explore";
+      document.getElementById("hud").classList.add("visible");
+      showToast("The transmission fades. You are free to keep wandering GX-884.", 4200);
+    });
+
+    // =========================================================================
+    // CONTEXTUAL ACTION PROMPTS
+    // =========================================================================
+    const promptWrap = document.getElementById("action-prompt-wrap");
+
+    function updateContextualPrompt() {
+      if (state.phase === "intro" || state.phase === "landing_zoom" || state.phase === "ending" || state.activeModal) {
+        if (state.activePrompt !== null) {
+          state.activePrompt = null;
+          promptWrap.innerHTML = "";
+        }
+        return;
+      }
+
+      const pPos = playerObj.position;
+      let nextPrompt = null;
+
+      if (state.phase === "sitting") {
+        nextPrompt = { id: "stand", label: "Stand up", action: standUpFromChair };
+      } else if (pPos.distanceTo(chairWorldPos) < 4.5) {
+        nextPrompt = { id: "sit", label: "Sit for a while", action: sitOnChair };
+      } else if (pPos.distanceTo(greenhouseWorldPos) < 5.0) {
+        nextPrompt = { id: "wipe", label: state.foundMintLeaf ? "Look at the mint leaf" : "Wipe the glass", action: openGreenhouseModal };
+      } else if (pPos.distanceTo(emptySuitWorldPos) < 4.2) {
+        nextPrompt = { id: "visor", label: state.visitedLakeSuit ? "Use helmet receiver" : "Lift the visor", action: openRadioModal };
+      } else if (pPos.distanceTo(terminalWorldPos) < 4.0) {
+        nextPrompt = { id: "terminal", label: "Read survey log", action: openTerminalModal };
+      } else if (state.inCave) {
+        nextPrompt = {
+          id: state.flashlightOn ? "flash_off" : "flash_on",
+          label: state.flashlightOn ? "Turn off flashlight" : "Turn on flashlight",
+          action: toggleFlashlight
+        };
+      }
+
+      const nextId = nextPrompt ? nextPrompt.id : null;
+      if (nextId !== (state.activePrompt && state.activePrompt.id)) {
+        state.activePrompt = nextPrompt;
+        if (!nextPrompt) {
+          promptWrap.innerHTML = "";
+        } else {
+          promptWrap.innerHTML = `<button class="action-btn" id="ctx-action-btn"><span class="key-cap">E</span><span>${nextPrompt.label}</span></button>`;
+          document.getElementById("ctx-action-btn").addEventListener("click", () => {
+            if (state.activePrompt) state.activePrompt.action();
+          });
+        }
+      }
+    }
+
+    function triggerPrimaryAction() {
+      if (state.activeModal) return;
+      if (state.activePrompt) state.activePrompt.action();
+    }
+
+    // =========================================================================
+    // ZONE ATMOSPHERE BLENDING
+    // =========================================================================
+    const blendedSkyTop = new THREE.Color();
+    const blendedSkyMid = new THREE.Color();
+    const blendedSkyHor = new THREE.Color();
+    const blendedSkyAcc = new THREE.Color();
+    const blendedFog = new THREE.Color();
+    const blendedHemiSky = new THREE.Color();
+    const blendedHemiGnd = new THREE.Color();
+    const blendedSun = new THREE.Color();
+
+    function updateZoneAtmosphere(dt) {
+      const dLanding = playerDir.distanceTo(LANDMARKS.landing.dir);
+      const dForest = playerDir.distanceTo(LANDMARKS.forest.dir);
+      const dCave = playerDir.distanceTo(LANDMARKS.cave.dir);
+      const dGreen = playerDir.distanceTo(LANDMARKS.greenhouse.dir);
+      const dLake = playerDir.distanceTo(LANDMARKS.lake.dir);
+
+      const weights = [
+        { key: "landing",    w: Math.exp(-Math.pow(dLanding / 0.65, 2)), d: dLanding },
+        { key: "forest",     w: Math.exp(-Math.pow(dForest / 0.55, 2)),  d: dForest },
+        { key: "cave",       w: Math.exp(-Math.pow(dCave / 0.55, 2)),    d: dCave },
+        { key: "greenhouse", w: Math.exp(-Math.pow(dGreen / 0.55, 2)),   d: dGreen },
+        { key: "lake",       w: Math.exp(-Math.pow(dLake / 0.58, 2)),    d: dLake }
+      ];
+
+      let totalW = 0.001;
+      let nearest = weights[0];
+      weights.forEach((item) => {
+        totalW += item.w;
+        if (item.d < nearest.d) nearest = item;
+      });
+
+      blendedSkyTop.setRGB(0, 0, 0);
+      blendedSkyMid.setRGB(0, 0, 0);
+      blendedSkyHor.setRGB(0, 0, 0);
+      blendedSkyAcc.setRGB(0, 0, 0);
+      blendedFog.setRGB(0, 0, 0);
+      blendedHemiSky.setRGB(0, 0, 0);
+      blendedHemiGnd.setRGB(0, 0, 0);
+      blendedSun.setRGB(0, 0, 0);
+
+      weights.forEach(({ key, w }) => {
+        const p = ZONE_PALETTES[key];
+        const f = w / totalW;
+        blendedSkyTop.r += p.skyTop.r * f; blendedSkyTop.g += p.skyTop.g * f; blendedSkyTop.b += p.skyTop.b * f;
+        blendedSkyMid.r += p.skyMid.r * f; blendedSkyMid.g += p.skyMid.g * f; blendedSkyMid.b += p.skyMid.b * f;
+        blendedSkyHor.r += p.skyHorizon.r * f; blendedSkyHor.g += p.skyHorizon.g * f; blendedSkyHor.b += p.skyHorizon.b * f;
+        blendedSkyAcc.r += p.skyAccent.r * f; blendedSkyAcc.g += p.skyAccent.g * f; blendedSkyAcc.b += p.skyAccent.b * f;
+        blendedFog.r += p.fog.r * f; blendedFog.g += p.fog.g * f; blendedFog.b += p.fog.b * f;
+        blendedHemiSky.r += p.hemiSky.r * f; blendedHemiSky.g += p.hemiSky.g * f; blendedHemiSky.b += p.hemiSky.b * f;
+        blendedHemiGnd.r += p.hemiGround.r * f; blendedHemiGnd.g += p.hemiGround.g * f; blendedHemiGnd.b += p.hemiGround.b * f;
+        blendedSun.r += p.sunColor.r * f; blendedSun.g += p.sunColor.g * f; blendedSun.b += p.sunColor.b * f;
+      });
+
+      const distToCaveInner = playerObj.position.distanceTo(caveCenterWorld);
+      state.inCave = distToCaveInner < 9.2;
+      document.getElementById("vignette").classList.toggle("in-cave", state.inCave);
+
+      const caveDark = state.inCave ? 0.24 : 1.0;
+      const lerpRate = Math.min(1, dt * 3.0);
+
+      skyUniforms.topColor.value.lerp(blendedSkyTop, lerpRate);
+      skyUniforms.midColor.value.lerp(blendedSkyMid, lerpRate);
+      skyUniforms.horizonColor.value.lerp(blendedSkyHor, lerpRate);
+      skyUniforms.accentColor.value.lerp(blendedSkyAcc, lerpRate);
+      skyUniforms.upDir.value.lerp(playerUp, lerpRate);
+      scene.fog.color.lerp(blendedFog, lerpRate);
+
+      hemiLight.color.lerp(blendedHemiSky, lerpRate);
+      hemiLight.groundColor.lerp(blendedHemiGnd, lerpRate);
+      sunLight.color.lerp(blendedSun, lerpRate);
+      hemiLight.intensity = THREE.MathUtils.lerp(hemiLight.intensity, 0.52 * caveDark, lerpRate);
+      sunLight.intensity = THREE.MathUtils.lerp(sunLight.intensity, 1.32 * (state.inCave ? 0.12 : 1.0), lerpRate);
+
+      const zPal = ZONE_PALETTES[nearest.key];
+      document.getElementById("zone-name").textContent = nearest.d < 0.45 ? zPal.name : "GX-884 · Open Ridge";
+      document.getElementById("zone-swatch").style.background = zPal.swatch;
+      const { lat, lon } = dirToLatLon(playerDir);
+      document.getElementById("zone-coords").textContent =
+        `${Math.abs(lat).toFixed(1)}°${lat >= 0 ? "N" : "S"} ${Math.abs(lon).toFixed(1)}°${lon >= 0 ? "E" : "W"}`;
+
+      return { dCave, dLake, dForest };
+    }
+
+    // =========================================================================
+    // MAIN ANIMATION LOOP
+    // =========================================================================
+    let walkCycle = 0;
+    let clock = new THREE.Clock();
+    const tmpV1 = new THREE.Vector3();
+    const tmpV2 = new THREE.Vector3();
+    const tmpQ = new THREE.Quaternion();
+
+    function animate() {
+      requestAnimationFrame(animate);
+      const dt = Math.min(clock.getDelta(), 0.05);
+      const t = clock.elapsedTime;
+
+      const beaconWave = Math.pow(0.5 + 0.5 * Math.sin(t * 2.6), 4);
+      const boost = state.phase === "ending" ? 2.2 : 1.0;
+      lakeBeaconBulb.scale.setScalar((0.85 + beaconWave * 0.55) * boost);
+      lakeBeaconGlow.scale.setScalar((0.8 + beaconWave * 1.35) * boost);
+      lakeBeaconGlow.material.opacity = Math.min(0.92, (0.14 + beaconWave * 0.58) * boost);
+      if (emptySuitObj && emptySuitObj.userData.rxLed) {
+        emptySuitObj.userData.rxLed.scale.setScalar(0.75 + beaconWave * 0.65);
+      }
+
+      if (emptySuitObj && emptySuitObj.userData.visorPivot) {
+        const targetVisor = state.visitedLakeSuit ? -1.15 : 0;
+        emptySuitObj.userData.visorPivot.rotation.x = THREE.MathUtils.lerp(
+          emptySuitObj.userData.visorPivot.rotation.x,
+          targetVisor,
+          dt * 4.5
+        );
+      }
+
+      let isMoving = false;
+
+      if (state.phase === "intro") {
+        const ang = t * 0.14;
+        camera.position.set(Math.sin(ang) * 86, 42, Math.cos(ang) * 86);
+        camera.up.set(0, 1, 0);
+        camera.lookAt(0, 0, 0);
+        renderer.render(scene, camera);
+        return;
+      }
+
+      if (state.phase === "landing_zoom") {
+        state.zoomTimer += dt;
+        const p = THREE.MathUtils.clamp(state.zoomTimer / 3.2, 0, 1);
+        const ease = 1 - Math.pow(1 - p, 3);
+
+        if (rocketHatch && p > 0.65) {
+          rocketHatch.rotation.y = THREE.MathUtils.lerp(0, -1.65, (p - 0.65) / 0.35);
+        }
+
+        const startPos = new THREE.Vector3(20, PLANET_RADIUS + 56, 54);
+        const desiredCam = playerObj.position
+          .clone()
+          .addScaledVector(camForward, -8.8)
+          .addScaledVector(playerUp, 3.6);
+        camera.position.lerpVectors(startPos, desiredCam, ease);
+        camera.up.copy(playerUp);
+        const lookTgt = playerObj.position.clone().addScaledVector(playerUp, 1.4).addScaledVector(camForward, 3.0);
+        camera.lookAt(new THREE.Vector3(0, 0, 0).lerp(lookTgt, ease));
+
+        if (p >= 1) {
+          state.phase = "explore";
+          camCurrentPos.copy(camera.position);
+          camCurrentLook.copy(lookTgt);
+          camCurrentUp.copy(playerUp);
+          document.getElementById("hud").classList.add("visible");
+          showToast("Hatch open. Follow the weathered cable into the trees, or head toward the distant coral arch.", 5200);
+        }
+        renderer.render(scene, camera);
+        return;
+      }
+
+      if (state.phase === "explore" && !state.activeModal) {
+        let moveZ = 0;
+        let moveX = 0;
+        if (keys["KeyW"] || keys["ArrowUp"]) moveZ += 1;
+        if (keys["KeyS"] || keys["ArrowDown"]) moveZ -= 1;
+        if (keys["KeyA"] || keys["ArrowLeft"]) moveX -= 1;
+        if (keys["KeyD"] || keys["ArrowRight"]) moveX += 1;
+
+        if (moveZ !== 0 || moveX !== 0) {
+          isMoving = true;
+          const camRight = new THREE.Vector3().crossVectors(camForward, playerUp).normalize();
+          const moveDir = new THREE.Vector3()
+            .addScaledVector(camForward, moveZ)
+            .addScaledVector(camRight, moveX)
+            .normalize();
+
+          const oldUp = playerDir.clone().normalize();
+          const angularStep = (WALK_SPEED * dt) / PLANET_RADIUS;
+          const newDir = oldUp
+            .clone()
+            .multiplyScalar(Math.cos(angularStep))
+            .addScaledVector(moveDir, Math.sin(angularStep))
+            .normalize();
+
+          tmpQ.setFromUnitVectors(oldUp, newDir);
+          camForward.applyQuaternion(tmpQ);
+          camForward.addScaledVector(newDir, -camForward.dot(newDir)).normalize();
+
+          playerForward.applyQuaternion(tmpQ);
+          playerForward.lerp(moveDir, Math.min(1, dt * TURN_SPEED));
+          playerForward.addScaledVector(newDir, -playerForward.dot(newDir)).normalize();
+
+          playerDir.copy(newDir);
+          walkCycle += dt * 9.5;
+        }
+        syncPlayerTransform(walkCycle, isMoving);
+      }
+
+      if (state.phase === "sitting") {
+        if (state.sitTimer > 0.6 && (keys["KeyW"] || keys["KeyS"] || keys["KeyA"] || keys["KeyD"])) {
+          standUpFromChair();
+        }
+        state.sitTimer += dt;
+        if (state.sitTimer > 1.6) {
+          if (state.leavesPartAmount === 0) {
+            audio.playWindGust();
+            if (!state.visitedChair) {
+              state.visitedChair = true;
+              updateJournalUI();
+              setTimeout(() => {
+                showToast("A breeze parts the leaves—revealing a warm beacon blinking across the distant lake.", 5500);
+              }, 1100);
+            }
+          }
+          state.leavesPartAmount = Math.min(1, state.leavesPartAmount + dt * 0.42);
+        }
+      } else {
+        state.leavesPartAmount = Math.max(0, state.leavesPartAmount - dt * 0.35);
+      }
+
+      partingLeaves.forEach((pivot) => {
+        const localP = THREE.MathUtils.clamp((state.leavesPartAmount - pivot.userData.delay) * 1.45, 0, 1);
+        const smooth = localP * localP * (3 - 2 * localP);
+        const sway = Math.sin(t * 1.8 + pivot.userData.baseX) * 0.08;
+        pivot.position.x = pivot.userData.baseX + pivot.userData.side * smooth * 3.1;
+        pivot.rotation.y = pivot.userData.side * smooth * 0.85 + sway;
+        pivot.rotation.z = sway * 0.5;
+      });
+
+      if (state.inCave || state.flashlightOn) {
+        const beamOrigin = playerObj.localToWorld(new THREE.Vector3(0, 1.38, 0.36));
+        const beamDir = camForward.clone().addScaledVector(playerUp, (0.28 - camPitch) * 0.65).normalize();
+        const localTgt = playerObj.worldToLocal(beamOrigin.clone().addScaledVector(beamDir, 10));
+        flashlightTarget.position.copy(localTgt);
+        beamCone.lookAt(beamOrigin.clone().addScaledVector(beamDir, 10));
+
+        muralMeshes.forEach((m) => {
+          const mPos = m.getWorldPosition(tmpV1);
+          const toMural = tmpV2.subVectors(mPos, beamOrigin);
+          const dist = toMural.length();
+          toMural.normalize();
+          const align = toMural.dot(beamDir);
+
+          if (state.flashlightOn && dist < 16 && align > 0.82) {
+            m.userData.glow = Math.min(1, m.userData.glow + dt * 2.4);
+            if (!state.muralsSeen[m.userData.index]) {
+              state.muralsSeen[m.userData.index] = true;
+              state.visitedCave = true;
+              updateJournalUI();
+              audio.playTone(680 + m.userData.index * 110, 0.35, "sine", 0.09);
+              showToast(`Mineral pigment illuminated: ${m.userData.title}`, 4000);
+            }
+          } else {
+            m.userData.glow = Math.max(0, m.userData.glow - dt * 0.38);
+          }
+          m.material.opacity = 0.02 + m.userData.glow * 0.94;
+        });
+      }
+
+      // Animate proximity-reactive devices & floating sky wonders!
+      const pPos = playerObj.position;
+
+      // Iridescent shader time update
+      reactiveDevices.iridMaterials.forEach((m) => { m.uniforms.uTime.value = t; });
+
+      // Crescent Arch iridescent orbs & hanging camp mug
+      reactiveDevices.crescentOrbs.forEach((o) => {
+        const dist = pPos.distanceTo(o.parentGroup.position);
+        const prox = THREE.MathUtils.clamp(1 - dist / 18, 0, 1);
+        o.mat.uniforms.uPulse.value = THREE.MathUtils.lerp(o.mat.uniforms.uPulse.value, prox, dt * 3.5);
+        const bob = Math.sin(t * o.speed + o.phase) * (0.22 + prox * 0.48);
+        const orbit = prox * 0.55;
+        o.mesh.position.set(
+          o.basePos.x + Math.cos(t * o.speed * 1.4 + o.phase) * orbit,
+          o.basePos.y + bob + prox * 0.65,
+          o.basePos.z + Math.sin(t * o.speed * 1.4 + o.phase) * orbit
+        );
+        o.mesh.scale.setScalar(1 + prox * 0.14);
+      });
+      reactiveDevices.crescentMugs.forEach((m) => {
+        const dist = pPos.distanceTo(m.worldPos);
+        const prox = THREE.MathUtils.clamp(1 - dist / 16, 0, 1);
+        m.pivot.rotation.z = Math.sin(t * (1.8 + prox * 2.2)) * (0.06 + prox * 0.18);
+        m.drop.position.y = -2.12 - ((t * (0.45 + prox * 0.8)) % 0.65);
+        m.drop.scale.setScalar(0.8 + prox * 0.4);
+      });
+
+      // Three Giant Lakeside Radio Dishes smoothly track when player is nearby!
+      const lakeProx = THREE.MathUtils.clamp(1 - pPos.distanceTo(emptySuitWorldPos) / 28, 0, 1);
+      reactiveDevices.radioDishes.forEach((d) => {
+        const scan = Math.sin(t * 0.45 + d.phase) * 0.25;
+        d.pivot.rotation.y = d.baseYaw + scan + lakeProx * Math.sin(t * 0.9 + d.phase) * 0.35;
+        d.pivot.rotation.x = -0.15 + lakeProx * 0.22 * Math.cos(t * 0.6 + d.phase);
+      });
+
+      // Anti-Gravity Gyroscope Towers spin up & levitate pebbles when player approaches!
+      reactiveDevices.antiGravTowers.forEach((tw) => {
+        const dist = pPos.distanceTo(tw.worldPos);
+        const targetE = THREE.MathUtils.clamp(1 - dist / 15, 0, 1);
+        tw.energy = THREE.MathUtils.lerp(tw.energy, targetE, dt * 3.0);
+        const spd = 0.6 + tw.energy * 3.8;
+        tw.ringOuter.rotation.x += dt * spd * 0.9;
+        tw.ringOuter.rotation.y += dt * spd * 0.7;
+        tw.ringInner.rotation.z -= dt * spd * 1.3;
+        tw.ringInner.rotation.x += dt * spd * 0.6;
+        tw.coreOrb.position.y = 3.6 + Math.sin(t * 2.5) * 0.2 + tw.energy * 0.85;
+        tw.coreOrb.rotation.y += dt * spd;
+        tw.pebbles.forEach((pb, idx) => {
+          pb.angle += dt * (0.45 + tw.energy * 2.1);
+          const lift = pb.baseY + tw.energy * (1.6 + Math.sin(t * 3 + idx) * 0.45);
+          pb.mesh.position.set(Math.cos(pb.angle) * pb.radius, lift, Math.sin(pb.angle) * pb.radius);
+          pb.mesh.rotation.x += dt * spd;
+        });
+      });
+
+      // Acoustic Wind-Chime Pylons sway & chime when walking past!
+      reactiveDevices.windChimes.forEach((wc) => {
+        const dist = pPos.distanceTo(wc.worldPos);
+        if (wc.cooldown > 0) wc.cooldown -= dt;
+        if (dist < 6.5 && wc.cooldown <= 0) {
+          wc.cooldown = 3.2;
+          wc.swayVel = 0.55;
+          audio.playTone(wc.noteFreq, 1.1, "sine", 0.085);
+        }
+        wc.swayVel = THREE.MathUtils.lerp(wc.swayVel, 0.06, dt * 1.2);
+        wc.pendulum.rotation.z = Math.sin(t * 3.2) * wc.swayVel;
+      });
+
+      // Orbiting Sky Satellites
+      reactiveDevices.skySatellites.forEach((sat) => {
+        const ang = t * sat.speed + sat.phase;
+        const r = sat.altitude;
+        const x = r * Math.cos(ang);
+        const z = r * Math.sin(ang) * Math.cos(sat.inclination);
+        const y = r * Math.sin(ang) * Math.sin(sat.inclination);
+        sat.mesh.position.set(x, y, z);
+        sat.mesh.lookAt(0, 0, 0);
+        sat.mesh.rotation.z += 0.3;
+      });
+
+      // Floating Sky Islands bobbing in low orbit
+      reactiveDevices.skyIslands.forEach((isl) => {
+        const bob = Math.sin(t * 0.75 + isl.phase) * 0.95;
+        isl.mesh.position.copy(isl.dir).multiplyScalar(isl.baseAlt + bob);
+        isl.halo.rotation.z += dt * 0.45;
+        isl.crystal.rotation.y += dt * 0.9;
+      });
+
+      const { dCave, dLake, dForest } = updateZoneAtmosphere(dt);
+      audio.updateSpatial(dt, dCave, dLake, dForest, isMoving);
+
+      if (state.phase === "sitting") {
+        const chairUp = LANDMARKS.forest.dir.clone();
+        const toLake = lakeBeaconWorldPos.clone().sub(chairWorldPos).normalize();
+        const sitCamPos = chairWorldPos.clone().addScaledVector(chairUp, 1.55).addScaledVector(toLake, -0.3);
+        const sitLook = lakeBeaconWorldPos.clone().addScaledVector(chairUp, 0.4);
+        camCurrentPos.lerp(sitCamPos, Math.min(1, dt * 3.5));
+        camCurrentLook.lerp(sitLook, Math.min(1, dt * 3.5));
+        camCurrentUp.lerp(chairUp, Math.min(1, dt * 4.0)).normalize();
+      } else if (state.phase === "ending") {
+        state.endingTimer += dt;
+        const beamFrac = THREE.MathUtils.clamp(state.endingTimer / 4.2, 0, 1);
+        const totalIdx = endingBeamMesh.geometry.index.count;
+        endingBeamMesh.geometry.setDrawRange(0, Math.floor(totalIdx * beamFrac));
+
+        const riseP = THREE.MathUtils.clamp(state.endingTimer / 7.5, 0, 1);
+        const ease = 1 - Math.pow(1 - riseP, 2.4);
+        const startOff = playerObj.position.clone().addScaledVector(camForward, -8.5).addScaledVector(playerUp, 3.8);
+        const highOrbit = playerDir.clone().multiplyScalar(PLANET_RADIUS + 62).add(new THREE.Vector3(28, 32, 20));
+        camCurrentPos.lerpVectors(startOff, highOrbit, ease);
+        camCurrentLook.lerp(new THREE.Vector3(0, 0, 0), Math.min(1, dt * 1.4));
+        camCurrentUp.lerp(new THREE.Vector3(0, 1, 0), Math.min(1, dt * 0.9)).normalize();
+
+        if (state.endingTimer > 5.0 && !endingOverlay.classList.contains("show")) {
+          audio.playRadioBeep();
+          endingOverlay.classList.add("show");
+        }
+        if (state.endingTimer > 8.2 && !btnContinue.classList.contains("ready")) {
+          btnContinue.classList.add("ready");
+        }
+      } else {
+        const camDist = state.inCave ? 5.6 : 8.8;
+        const backDist = Math.cos(camPitch) * camDist;
+        const heightDist = Math.sin(camPitch) * camDist + 1.5;
+
+        const desiredPos = playerObj.position
+          .clone()
+          .addScaledVector(camForward, -backDist)
+          .addScaledVector(playerUp, heightDist);
+
+        const desiredLook = playerObj.position
+          .clone()
+          .addScaledVector(playerUp, 1.55)
+          .addScaledVector(camForward, 3.2);
+
+        camCurrentPos.lerp(desiredPos, Math.min(1, dt * 7.5));
+        camCurrentLook.lerp(desiredLook, Math.min(1, dt * 9.0));
+        camCurrentUp.lerp(playerUp, Math.min(1, dt * 6.5)).normalize();
+      }
+
+      camera.position.copy(camCurrentPos);
+      camera.up.copy(camCurrentUp);
+      camera.lookAt(camCurrentLook);
+      skyDome.position.set(0, 0, 0);
+
+      updateContextualPrompt();
+      renderer.render(scene, camera);
+    }
+
+    window.addEventListener("resize", () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+    });
+
+    animate();
+  })();
+  </script>
+</body>
+</html>
